@@ -1,0 +1,47 @@
+// frontend/src/services/api.js
+// Axios instance – all API calls go through this single instance.
+// Benefits:
+//   • One place to set baseURL, headers, timeouts
+//   • Request interceptor: automatically attaches the JWT token
+//   • Response interceptor: handles 401 (token expired) globally
+
+import axios from 'axios';
+
+const api = axios.create({
+  baseURL: import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? '/api' : 'http://localhost:5000/api'),
+  timeout: 15000,
+  headers: { 'Content-Type': 'application/json' },
+});
+
+// ── Request interceptor ──────────────────────────────────────
+// Attach the JWT token (stored in localStorage) to every request.
+api.interceptors.request.use(
+  (config) => {
+    const token = localStorage.getItem('clothmart_token');
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+    return config;
+  },
+  (error) => Promise.reject(error)
+);
+
+// ── Response interceptor ─────────────────────────────────────
+// If the server returns 401 (token expired / invalid),
+// clear localStorage and redirect to login.
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response?.status === 401) {
+      localStorage.removeItem('clothmart_token');
+      localStorage.removeItem('clothmart_user');
+      // Redirect to login only if not already there
+      if (!window.location.pathname.includes('/login')) {
+        window.location.href = '/login';
+      }
+    }
+    return Promise.reject(error);
+  }
+);
+
+export default api;

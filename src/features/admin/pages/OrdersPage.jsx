@@ -1,0 +1,481 @@
+// frontend/src/features/admin/pages/OrdersPage.jsx
+// Complete Admin Order Management with strict lifecycle status enforcement, price snapshots, and audit trail.
+
+import { useState, useEffect } from 'react';
+import {
+  ShoppingBag,
+  Search,
+  RotateCcw,
+  CheckCircle2,
+  XCircle,
+  Eye,
+  User,
+} from 'lucide-react';
+import { getAdminOrders, getAdminOrderById, updateOrderStatus } from '../services/adminService.js';
+import Button from '../../../components/common/Button.jsx';
+import Badge from '../../../components/common/Badge.jsx';
+import Alert from '../../../components/common/Alert.jsx';
+import Loader from '../../../components/common/Loader.jsx';
+import Modal from '../../../components/common/Modal.jsx';
+
+// Valid lifecycle transitions allowed by business rules
+const ALLOWED_TRANSITIONS = {
+  PENDING: ['CONFIRMED', 'CANCELLED'],
+  CONFIRMED: ['PROCESSING', 'CANCELLED'],
+  PROCESSING: ['SHIPPED', 'CANCELLED'],
+  SHIPPED: ['DELIVERED'],
+  DELIVERED: [], // Terminal
+  CANCELLED: [], // Terminal
+};
+
+export default function OrdersPage() {
+  const [orders, setOrders] = useState([]);
+  const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
+  const [loading, setLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [typeFilter, setTypeFilter] = useState('ALL');
+  const [search, setSearch] = useState('');
+  const [feedback, setFeedback] = useState(null);
+
+  // Order Details Modal State
+  const [selectedOrder, setSelectedOrder] = useState(null);
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [transitionNotes, setTransitionNotes] = useState('');
+  const [transitionSubmitting, setTransitionSubmitting] = useState(false);
+
+  const fetchOrders = async (page = 1) => {
+    setLoading(true);
+    setFeedback(null);
+    try {
+      const res = await getAdminOrders({
+        status: statusFilter,
+        orderType: typeFilter,
+        search,
+        page,
+        limit: 10,
+      });
+      setOrders(res.data.orders || []);
+      setPagination(res.data.pagination || { page: 1, totalPages: 1, total: 0 });
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.response?.data?.message || 'Failed to load orders' });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchOrders(1);
+  }, [statusFilter, typeFilter]);
+
+  const handleOpenDetails = async (orderId) => {
+    setDetailsLoading(true);
+    setTransitionNotes('');
+    try {
+      const res = await getAdminOrderById(orderId);
+      setSelectedOrder(res.data);
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.response?.data?.message || 'Failed to load order details' });
+    } finally {
+      setDetailsLoading(false);
+    }
+  };
+
+  const handleTransition = async (newStatus) => {
+    if (!selectedOrder) return;
+
+    if (newStatus === 'CANCELLED') {
+      const ok = window.confirm(
+        `Are you sure you want to cancel order #${selectedOrder.id}? This will automatically restore variant stock into warehouse inventory.`
+      );
+      if (!ok) return;
+    }
+
+    setTransitionSubmitting(true);
+    try {
+      await updateOrderStatus(selectedOrder.id, newStatus, transitionNotes);
+      setFeedback({
+        type: 'success',
+        message: `Order #${selectedOrder.id} successfully updated to ${newStatus}.${
+          newStatus === 'CANCELLED' ? ' Inventory restored.' : ''
+        }`,
+      });
+      // Refresh modal
+      const refreshed = await getAdminOrderById(selectedOrder.id);
+      setSelectedOrder(refreshed.data);
+      setTransitionNotes('');
+      fetchOrders(pagination.page);
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        message: err.response?.data?.message || 'Failed to update order lifecycle status',
+      });
+    } finally {
+      setTransitionSubmitting(false);
+    }
+  };
+
+  const getStatusBadge = (status) => {
+    switch (status) {
+      case 'PENDING':
+        return <Badge variant="warning">Pending</Badge>;
+      case 'CONFIRMED':
+        return <Badge variant="info">Confirmed</Badge>;
+      case 'PROCESSING':
+        return <Badge variant="purple">Processing</Badge>;
+      case 'SHIPPED':
+        return <Badge variant="indigo">Shipped</Badge>;
+      case 'DELIVERED':
+        return <Badge variant="success">Delivered</Badge>;
+      case 'CANCELLED':
+        return <Badge variant="danger">Cancelled</Badge>;
+      default:
+        return <Badge variant="secondary">{status}</Badge>;
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-gray-100 shadow-sm">
+        <div>
+          <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-purple-700 bg-purple-50 px-2.5 py-0.5 rounded-full mb-1">
+            <ShoppingBag size={13} /> Order Fulfillment
+          </div>
+          <h1 className="text-2xl font-black text-gray-900 tracking-tight">Order Management</h1>
+          <p className="text-gray-500 text-xs sm:text-sm mt-0.5">
+            Process Cash on Delivery & Bank Transfer orders, enforce lifecycle transitions, and inspect price snapshots.
+          </p>
+        </div>
+
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => fetchOrders(pagination.page)}
+          className="gap-2 self-start sm:self-auto text-xs"
+        >
+          <RotateCcw size={14} className={loading ? 'animate-spin' : ''} /> Refresh Orders
+        </Button>
+      </div>
+
+      {feedback && (
+        <Alert
+          type={feedback.type}
+          message={feedback.message}
+          dismissible
+          onDismiss={() => setFeedback(null)}
+        />
+      )}
+
+      {/* Navigation Filter Tabs */}
+      <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-col md:flex-row gap-4 items-stretch md:items-center justify-between">
+        {/* Status Pills */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {['ALL', 'PENDING', 'CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED'].map((st) => (
+            <button
+              key={st}
+              onClick={() => setStatusFilter(st)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                statusFilter === st
+                  ? 'bg-purple-700 text-white shadow-sm'
+                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+              }`}
+            >
+              {st === 'ALL' ? 'All Statuses' : st}
+            </button>
+          ))}
+        </div>
+
+        {/* Order Type & Search */}
+        <div className="flex items-center gap-3">
+          <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+            className="text-xs font-bold border border-gray-200 rounded-lg px-3 py-2 bg-white text-gray-700 focus:ring-1 focus:ring-purple-600 outline-none"
+          >
+            <option value="ALL">All Types</option>
+            <option value="RETAIL">Retail Orders</option>
+            <option value="WHOLESALE">Wholesale Orders</option>
+          </select>
+
+          <div className="relative">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input
+              type="text"
+              placeholder="Search order ID or phone..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && fetchOrders(1)}
+              className="text-xs pl-8 pr-3 py-2 border border-gray-200 rounded-lg outline-none focus:ring-1 focus:ring-purple-600 w-44"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Orders Table */}
+      <div className="card overflow-hidden">
+        {loading ? (
+          <div className="py-20">
+            <Loader message="Loading orders..." />
+          </div>
+        ) : orders.length === 0 ? (
+          <div className="p-12 text-center text-gray-500">
+            <ShoppingBag size={40} className="mx-auto text-gray-300 mb-3" />
+            <h3 className="font-bold text-gray-900 text-base mb-1">No orders found</h3>
+            <p className="text-xs">No orders match the selected filters.</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-gray-50 border-b border-gray-200 text-gray-500 font-bold uppercase tracking-wider">
+                <tr>
+                  <th className="py-3 px-4">Order ID</th>
+                  <th className="py-3 px-4">Customer</th>
+                  <th className="py-3 px-4">Channel</th>
+                  <th className="py-3 px-4">Total Amount</th>
+                  <th className="py-3 px-4">Payment</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4">Date</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {orders.map((ord) => (
+                  <tr key={ord.id} className="hover:bg-gray-50/70 transition">
+                    <td className="py-3.5 px-4 font-mono font-bold text-gray-900">
+                      #{ord.id}
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <div className="font-bold text-gray-900">{ord.customerName || 'Customer'}</div>
+                      <div className="text-[11px] text-gray-400">{ord.customerPhone || ord.customerEmail}</div>
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded text-[10px] font-black uppercase ${
+                          ord.orderType === 'WHOLESALE'
+                            ? 'bg-indigo-100 text-indigo-800'
+                            : 'bg-emerald-100 text-emerald-800'
+                        }`}
+                      >
+                        {ord.orderType}
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-4 font-bold text-gray-900">
+                      ৳{Number(ord.totalAmount).toLocaleString()}
+                    </td>
+                    <td className="py-3.5 px-4 text-gray-600 font-medium">
+                      {ord.paymentMethod?.replace(/_/g, ' ')}
+                    </td>
+                    <td className="py-3.5 px-4">
+                      {getStatusBadge(ord.status)}
+                    </td>
+                    <td className="py-3.5 px-4 text-gray-500 text-[11px]">
+                      {new Date(ord.createdAt).toLocaleDateString()}
+                    </td>
+                    <td className="py-3.5 px-4 text-right">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="gap-1.5 text-xs font-semibold py-1 px-2.5"
+                        onClick={() => handleOpenDetails(ord.id)}
+                      >
+                        <Eye size={13} /> Details
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Pagination */}
+        {pagination.totalPages > 1 && (
+          <div className="p-4 bg-gray-50 border-t border-gray-100 flex items-center justify-between text-xs">
+            <span className="text-gray-500 font-medium">
+              Showing page {pagination.page} of {pagination.totalPages} ({pagination.total} orders)
+            </span>
+            <div className="flex gap-1.5">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={pagination.page <= 1}
+                onClick={() => fetchOrders(pagination.page - 1)}
+              >
+                Previous
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={pagination.page >= pagination.totalPages}
+                onClick={() => fetchOrders(pagination.page + 1)}
+              >
+                Next
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Order Details & Lifecycle Modal */}
+      {selectedOrder && (
+        <Modal
+          isOpen={Boolean(selectedOrder)}
+          onClose={() => setSelectedOrder(null)}
+          title={`Order Fulfillment #${selectedOrder.id}`}
+          size="lg"
+        >
+          <div className="space-y-6">
+            {/* Header info */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 bg-gray-50 rounded-xl border border-gray-200 text-xs">
+              <div>
+                <span className="text-gray-500 font-semibold uppercase text-[10px]">Order Channel</span>
+                <div className="font-bold text-gray-900 mt-0.5">{selectedOrder.orderType} Order</div>
+              </div>
+              <div>
+                <span className="text-gray-500 font-semibold uppercase text-[10px]">Current Status</span>
+                <div className="mt-0.5">{getStatusBadge(selectedOrder.status)}</div>
+              </div>
+              <div>
+                <span className="text-gray-500 font-semibold uppercase text-[10px]">Order Billed Total</span>
+                <div className="font-black text-purple-700 text-sm mt-0.5">
+                  ৳{Number(selectedOrder.totalAmount).toLocaleString()}
+                </div>
+              </div>
+            </div>
+
+            {/* Lifecycle Status Transition Actions */}
+            <div className="p-4 bg-purple-50/50 border border-purple-100 rounded-xl space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-purple-900 uppercase tracking-wide">
+                  Advance Order Lifecycle Status
+                </span>
+                <span className="text-[11px] text-gray-500">
+                  Strict lifecycle validation enforced
+                </span>
+              </div>
+
+              {ALLOWED_TRANSITIONS[selectedOrder.status]?.length > 0 ? (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {ALLOWED_TRANSITIONS[selectedOrder.status].map((nextSt) => (
+                      <Button
+                        key={nextSt}
+                        variant={nextSt === 'CANCELLED' ? 'danger' : 'primary'}
+                        size="sm"
+                        disabled={transitionSubmitting}
+                        onClick={() => handleTransition(nextSt)}
+                        className="text-xs font-bold gap-1.5 py-1.5"
+                      >
+                        {nextSt === 'CANCELLED' ? <XCircle size={14} /> : <CheckCircle2 size={14} />}
+                        Transition to {nextSt}
+                      </Button>
+                    ))}
+                  </div>
+
+                  <div>
+                    <input
+                      type="text"
+                      placeholder="Optional admin transition note (reason / courier tracking #)..."
+                      value={transitionNotes}
+                      onChange={(e) => setTransitionNotes(e.target.value)}
+                      className="input text-xs w-full bg-white"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="p-3 bg-white rounded-lg border border-gray-200 text-xs text-gray-600 flex items-center gap-2">
+                  <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
+                  <span>
+                    This order is in terminal state (<strong>{selectedOrder.status}</strong>). No further transitions permitted.
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Purchased Items (Stored Price Snapshots) */}
+            <div>
+              <h4 className="text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">
+                Itemized Price Snapshots ({selectedOrder.items?.length || 0})
+              </h4>
+              <div className="border border-gray-200 rounded-xl overflow-hidden divide-y divide-gray-100">
+                {selectedOrder.items?.map((item) => (
+                  <div key={item.id} className="p-3 bg-white flex items-center justify-between text-xs">
+                    <div>
+                      <div className="font-bold text-gray-900">{item.productName}</div>
+                      <div className="text-[11px] text-gray-500 mt-0.5">
+                        SKU: {item.sku} • Size: <strong>{item.size}</strong> • Color: <strong>{item.color}</strong>
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="font-bold text-gray-900">
+                        ৳{Number(item.subtotal).toLocaleString()}
+                      </div>
+                      <div className="text-[10px] text-gray-400">
+                        {item.quantity} units @ ৳{Number(item.unitPrice).toLocaleString()}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Delivery & Customer Info */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs bg-gray-50 p-4 rounded-xl border border-gray-200">
+              <div>
+                <div className="font-bold text-gray-900 mb-1 flex items-center gap-1">
+                  <User size={13} className="text-gray-500" /> Customer & Shipping
+                </div>
+                <div className="text-gray-600 space-y-0.5">
+                  <div>{selectedOrder.shippingAddress?.fullName || selectedOrder.user?.name}</div>
+                  <div>Phone: {selectedOrder.shippingAddress?.phone || selectedOrder.user?.phone}</div>
+                  <div>Email: {selectedOrder.user?.email}</div>
+                  <div>Address: {selectedOrder.shippingAddress?.street}, {selectedOrder.shippingAddress?.city}</div>
+                </div>
+              </div>
+
+              <div>
+                <div className="font-bold text-gray-900 mb-1">Payment & Logistics</div>
+                <div className="text-gray-600 space-y-0.5">
+                  <div>Payment Mode: <strong className="text-gray-900">{selectedOrder.paymentMethod}</strong></div>
+                  <div>Placed: {new Date(selectedOrder.createdAt).toLocaleString()}</div>
+                  {selectedOrder.notes && (
+                    <div className="mt-1 p-2 bg-white rounded border border-gray-200 text-gray-700">
+                      <strong>Customer Note:</strong> {selectedOrder.notes}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Audit History Timeline */}
+            <div>
+              <h4 className="text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">
+                Order Status History Audit Trail
+              </h4>
+              <div className="space-y-2 bg-gray-50 p-4 rounded-xl border border-gray-200 text-xs">
+                {selectedOrder.statusHistory?.map((h) => (
+                  <div key={h.id} className="flex items-start justify-between border-b border-gray-200/60 pb-2 last:border-b-0 last:pb-0">
+                    <div>
+                      <span className="font-bold text-gray-900">{h.status}</span>
+                      {h.notes && <p className="text-[11px] text-gray-600 mt-0.5">{h.notes}</p>}
+                    </div>
+                    <div className="text-right text-[10px] text-gray-400">
+                      <div>{new Date(h.createdAt).toLocaleString()}</div>
+                      {h.changedBy && <div>By: {h.changedBy.name}</div>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <Button variant="secondary" onClick={() => setSelectedOrder(null)}>
+                Close
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
