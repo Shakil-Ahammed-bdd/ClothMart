@@ -183,7 +183,7 @@ export default function CustomerOrdersPage() {
                 className="card p-5 sm:p-6 hover:shadow-md transition flex flex-col sm:flex-row sm:items-center justify-between gap-4"
               >
                 <div>
-                  <div className="flex items-center gap-3 mb-2">
+                  <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-2">
                     <span className="text-base font-black text-gray-900">Order #{order.id}</span>
                     <span
                       className={`text-[11px] font-bold px-2 py-0.5 rounded-full uppercase ${
@@ -195,7 +195,17 @@ export default function CustomerOrdersPage() {
                       {order.orderType}
                     </span>
                     {getStatusBadge(order.status)}
+                    {order.deliveryStatus && order.deliveryStatus !== order.status && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                        <Truck size={11} /> {order.deliveryStatus.replace(/_/g, ' ')}
+                      </span>
+                    )}
                   </div>
+                  {order.trackingNumber && (
+                    <p className="text-xs text-indigo-700 font-semibold mb-1.5">
+                      Tracking: {order.trackingNumber} {order.deliveryPartner ? `(${order.deliveryPartner})` : ''}
+                    </p>
+                  )}
 
                   <div className="flex flex-wrap items-center gap-y-1 gap-x-4 text-xs text-gray-500">
                     <span className="flex items-center gap-1">
@@ -259,13 +269,24 @@ export default function CustomerOrdersPage() {
             size="lg"
           >
             <div className="space-y-6">
-              {/* Header Status & Channel */}
-              <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-gray-50 rounded-xl border border-gray-200">
+              {/* Header Status, Delivery & Channel */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 bg-gray-50 rounded-xl border border-gray-200">
                 <div>
-                  <span className="text-xs text-gray-500 uppercase font-semibold">Current Lifecycle Status</span>
+                  <span className="text-xs text-gray-500 uppercase font-semibold">Order Status</span>
                   <div className="mt-1">{getStatusBadge(selectedOrder.status)}</div>
                 </div>
-                <div className="text-right">
+                <div>
+                  <span className="text-xs text-gray-500 uppercase font-semibold">Delivery Tracking</span>
+                  <div className="mt-1 text-xs font-bold text-indigo-700">
+                    {(selectedOrder.deliveryStatus || selectedOrder.status).replace(/_/g, ' ')}
+                  </div>
+                  {selectedOrder.trackingNumber && (
+                    <div className="text-[11px] text-gray-600 mt-0.5">
+                      #{selectedOrder.trackingNumber} {selectedOrder.deliveryPartner ? `· ${selectedOrder.deliveryPartner}` : ''}
+                    </div>
+                  )}
+                </div>
+                <div className="sm:text-right">
                   <span className="text-xs text-gray-500 uppercase font-semibold">Order Channel</span>
                   <div className="text-sm font-bold text-gray-900 mt-1">{selectedOrder.orderType} Order</div>
                 </div>
@@ -274,14 +295,19 @@ export default function CustomerOrdersPage() {
               {/* Status History Timeline */}
               <div>
                 <h4 className="text-xs font-bold text-gray-700 uppercase tracking-wider mb-3">
-                  Fulfillment Timeline & History
+                  Fulfillment &amp; Delivery Timeline
                 </h4>
                 <div className="space-y-3 relative before:absolute before:inset-0 before:left-3 before:w-0.5 before:bg-gray-200 pl-8">
                   {selectedOrder.statusHistory && selectedOrder.statusHistory.length > 0 ? (
                     selectedOrder.statusHistory.map((step, idx) => (
                       <div key={idx} className="relative">
                         <div className="absolute -left-8 top-1 w-2.5 h-2.5 rounded-full bg-primary-600 ring-4 ring-white" />
-                        <div className="text-xs font-bold text-gray-900">{step.status}</div>
+                        <div className="text-xs font-bold text-gray-900">
+                          {step.status}
+                          {step.deliveryStatus && step.deliveryStatus !== step.status
+                            ? ` · Delivery: ${step.deliveryStatus.replace(/_/g, ' ')}`
+                            : ''}
+                        </div>
                         <div className="text-[11px] text-gray-500 mt-0.5">
                           {new Date(step.createdAt).toLocaleString()} {step.notes ? `— ${step.notes}` : ''}
                         </div>
@@ -304,7 +330,7 @@ export default function CustomerOrdersPage() {
                       <div>
                         <div className="font-bold text-gray-900">{item.productName}</div>
                         <div className="text-gray-500 mt-0.5">
-                          Size: <strong>{item.size}</strong> • Color: <strong>{item.color}</strong> • SKU: {item.sku}
+                          Size: <strong>{item.variantSize || item.size || 'N/A'}</strong> • Color: <strong>{item.variantColor || item.color || 'N/A'}</strong>
                         </div>
                       </div>
                       <div className="text-right">

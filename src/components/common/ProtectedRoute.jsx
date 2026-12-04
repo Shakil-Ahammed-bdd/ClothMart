@@ -14,7 +14,14 @@ import { PageLoader } from './Loader.jsx';
  * @param {Array<string>} [props.allowedRoles] - e.g. ['ADMIN'] or ['WHOLESALE_CUSTOMER']
  */
 export default function ProtectedRoute({ children, allowedRoles }) {
-  const { isAuthenticated, user, loading } = useAuth();
+  const {
+    isAuthenticated,
+    user,
+    loading,
+    isPendingWholesale,
+    isRejectedWholesale,
+    isWholesale,
+  } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -27,11 +34,102 @@ export default function ProtectedRoute({ children, allowedRoles }) {
   }
 
   if (allowedRoles && allowedRoles.length > 0) {
-    const hasRole = user && allowedRoles.includes(user.role);
+    const isWholesaleRoute =
+      allowedRoles.includes('WHOLESALE_CUSTOMER') && !allowedRoles.includes('CUSTOMER');
+
+    if (isWholesaleRoute && (isPendingWholesale || isRejectedWholesale)) {
+      return <Navigate to="/wholesale/application-status" replace />;
+    }
+
+    const hasRole =
+      user &&
+      allowedRoles.includes(user.role) &&
+      (!isWholesaleRoute || user.role === 'ADMIN' || isWholesale);
+
     if (!hasRole) {
-      // User is logged in but lacks required permission
       return <Navigate to="/unauthorized" replace />;
     }
+  }
+
+  return children;
+}
+
+/**
+ * Allows Guest visitors, pure Retail Customers, and Admin (in storefront preview mode).
+ * Redirects Approved Wholesale -> /shop/wholesale,
+ * and Pending/Rejected Wholesale -> /wholesale/application-status.
+ */
+export function GuestOrRetailRoute({ children }) {
+  const {
+    isAuthenticated,
+    loading,
+    isWholesale,
+    isPendingWholesale,
+    isRejectedWholesale,
+  } = useAuth();
+
+  if (loading) {
+    return <PageLoader message="Loading storefront..." />;
+  }
+
+  if (isAuthenticated) {
+    if (isWholesale) return <Navigate to="/shop/wholesale" replace />;
+    if (isPendingWholesale || isRejectedWholesale) {
+      return <Navigate to="/wholesale/application-status" replace />;
+    }
+  }
+
+  return children;
+}
+
+/**
+ * Allows only Pending/Rejected Wholesale applicants (or Admin).
+ * Approved Wholesale users are redirected to /shop/wholesale.
+ * Pure Retail Customers are blocked (/unauthorized).
+ */
+export function WholesaleApplicantRoute({ children }) {
+  const {
+    isAuthenticated,
+    loading,
+    isAdmin,
+    isWholesale,
+    isPendingWholesale,
+    isRejectedWholesale,
+  } = useAuth();
+  const location = useLocation();
+
+  if (loading) {
+    return <PageLoader message="Verifying wholesale status..." />;
+  }
+
+  if (!isAuthenticated) {
+    return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  if (isWholesale) {
+    return <Navigate to="/shop/wholesale" replace />;
+  }
+
+  if (isAdmin || isPendingWholesale || isRejectedWholesale) {
+    return children;
+  }
+
+  return <Navigate to="/unauthorized" replace />;
+}
+
+/**
+ * Redirects already-authenticated users away from /login and /register to their home route.
+ */
+export function PublicAuthRoute({ children }) {
+  const { isAuthenticated, loading, homeRoute } = useAuth();
+  const location = useLocation();
+
+  if (loading) {
+    return <PageLoader message="Checking session..." />;
+  }
+
+  if (isAuthenticated && !location.state?.fromRegistration) {
+    return <Navigate to={homeRoute} replace />;
   }
 
   return children;

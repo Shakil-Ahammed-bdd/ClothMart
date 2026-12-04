@@ -97,30 +97,35 @@ export function CartProvider({ children }) {
   // ── Wholesale Cart Actions (With MOQ & Stock Rules) ──
   const addWholesaleItem = (item) => {
     const moq = parseInt(item.moq, 10) || 1;
+    const stock = parseInt(item.stock, 10) || 0;
     const requestedQty = parseInt(item.quantity, 10) || moq;
 
-    // Enforce MOQ
+    // Enforce MOQ & available stock before updating React state
     if (requestedQty < moq) {
       throw new Error(`Cannot add below Minimum Order Quantity (MOQ) of ${moq} units.`);
+    }
+    if (stock < moq) {
+      throw new Error(`Available stock (${stock}) is less than MOQ (${moq}).`);
+    }
+
+    const existing = wholesaleItems.find((i) => i.variantId === item.variantId);
+    if (existing && existing.quantity + requestedQty > stock) {
+      throw new Error(`Cannot exceed available stock (${stock} units). Currently in cart: ${existing.quantity}.`);
     }
 
     setWholesaleItems((prev) => {
       const existingIndex = prev.findIndex((i) => i.variantId === item.variantId);
 
       if (existingIndex > -1) {
-        const existing = prev[existingIndex];
-        const newQty = Math.min(existing.quantity + requestedQty, item.stock);
+        const current = prev[existingIndex];
+        const newQty = Math.min(current.quantity + requestedQty, stock);
         const updated = [...prev];
-        updated[existingIndex] = { ...existing, quantity: newQty };
+        updated[existingIndex] = { ...current, stock, moq, quantity: newQty };
         return updated;
       }
 
-      const initialQty = Math.min(requestedQty, item.stock);
-      if (initialQty < moq) {
-        throw new Error(`Available stock (${item.stock}) is less than MOQ (${moq}).`);
-      }
-
-      return [...prev, { ...item, orderType: 'WHOLESALE', quantity: initialQty }];
+      const initialQty = Math.min(requestedQty, stock);
+      return [...prev, { ...item, moq, stock, orderType: 'WHOLESALE', quantity: initialQty }];
     });
   };
 
@@ -130,21 +135,17 @@ export function CartProvider({ children }) {
 
   const updateWholesaleQty = (variantId, requestedQty) => {
     const qty = parseInt(requestedQty, 10);
+    if (Number.isNaN(qty)) return;
     setWholesaleItems((prev) =>
-      prev
-        .map((item) => {
-          if (item.variantId === variantId) {
-            const moq = item.moq || 1;
-            if (qty < moq) {
-              // Cannot be reduced below MOQ; if 0, user should explicitly remove
-              return null;
-            }
-            const validQty = Math.min(qty, item.stock);
-            return { ...item, quantity: validQty };
-          }
-          return item;
-        })
-        .filter(Boolean)
+      prev.map((item) => {
+        if (item.variantId === variantId) {
+          const moq = parseInt(item.moq, 10) || 1;
+          const maxStock = parseInt(item.stock, 10) || moq;
+          const validQty = Math.max(moq, Math.min(qty, maxStock));
+          return { ...item, quantity: validQty };
+        }
+        return item;
+      })
     );
   };
 

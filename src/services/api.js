@@ -39,6 +39,8 @@ api.interceptors.response.use(
       if (!window.location.pathname.includes('/login')) {
         window.location.href = '/login';
       }
+    } else if (error.response?.status === 403 && localStorage.getItem('clothmart_token')) {
+      window.dispatchEvent(new CustomEvent('clothmart:auth-refresh'));
     }
     return Promise.reject(error);
   }

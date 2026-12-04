@@ -1,7 +1,7 @@
 // frontend/src/features/checkout/pages/CheckoutPage.jsx
 // Complete checkout page for Retail and Wholesale purchases.
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import {
   ShoppingBag,
@@ -31,9 +31,16 @@ export default function CheckoutPage() {
     clearWholesaleCart,
   } = useCart();
 
-  // Determine checkout type from query or cart content
-  const initialType = searchParams.get('type') === 'wholesale' ? 'WHOLESALE' : 'RETAIL';
-  const [orderType, setOrderType] = useState(initialType);
+  // Admin can toggle between Retail & Wholesale preview; customers are strictly locked to their role's channel
+  const [adminChannel, setAdminChannel] = useState(() =>
+    searchParams.get('type') === 'wholesale' ? 'WHOLESALE' : 'RETAIL'
+  );
+  const orderType =
+    user?.role === 'WHOLESALE_CUSTOMER'
+      ? 'WHOLESALE'
+      : user?.role === 'CUSTOMER'
+      ? 'RETAIL'
+      : adminChannel;
 
   const isRetail = orderType === 'RETAIL';
   const cartItems = isRetail ? retailItems : wholesaleItems;
@@ -53,6 +60,16 @@ export default function CheckoutPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
   const [orderSuccess, setOrderSuccess] = useState(null);
+
+  useEffect(() => {
+    if (user) {
+      setFormData((prev) => ({
+        ...prev,
+        fullName: prev.fullName || user.name || '',
+        phone: prev.phone || user.phone || '',
+      }));
+    }
+  }, [user]);
 
   const deliveryFee = isRetail ? (itemsTotal > 1500 ? 0 : 60) : 150;
   const grandTotal = itemsTotal + deliveryFee;
@@ -83,6 +100,17 @@ export default function CheckoutPage() {
     if (!isRetail && user?.role !== 'WHOLESALE_CUSTOMER' && user?.role !== 'ADMIN') {
       setError('Wholesale checkout requires an approved Wholesale Customer account.');
       return;
+    }
+
+    // Client-side MOQ check for wholesale orders before API call
+    if (!isRetail) {
+      for (const item of cartItems) {
+        const moq = parseInt(item.moq, 10) || 1;
+        if (item.quantity < moq) {
+          setError(`"${item.name}" requires a minimum order quantity (MOQ) of ${moq} units.`);
+          return;
+        }
+      }
     }
 
     setSubmitting(true);
@@ -202,31 +230,39 @@ export default function CheckoutPage() {
             </p>
           </div>
 
-          {/* Switch Order Channel if both carts have items */}
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setOrderType('RETAIL')}
-              className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition ${
-                orderType === 'RETAIL'
-                  ? 'bg-primary-600 text-white border-primary-600 shadow-sm'
-                  : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'
-              }`}
-            >
-              Retail Checkout ({retailItems.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setOrderType('WHOLESALE')}
-              className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition ${
-                orderType === 'WHOLESALE'
-                  ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                  : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'
-              }`}
-            >
-              Wholesale Checkout ({wholesaleItems.length})
-            </button>
-          </div>
+          {/* Switch Order Channel (Admin only) */}
+          {user?.role === 'ADMIN' ? (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAdminChannel('RETAIL')}
+                className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition ${
+                  orderType === 'RETAIL'
+                    ? 'bg-primary-600 text-white border-primary-600 shadow-sm'
+                    : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'
+                }`}
+              >
+                Retail Checkout ({retailItems.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setAdminChannel('WHOLESALE')}
+                className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition ${
+                  orderType === 'WHOLESALE'
+                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                    : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'
+                }`}
+              >
+                Wholesale Checkout ({wholesaleItems.length})
+              </button>
+            </div>
+          ) : (
+            <span className={`text-xs px-3 py-1.5 rounded-lg font-bold uppercase ${
+              isRetail ? 'bg-primary-50 text-primary-700' : 'bg-indigo-50 text-indigo-700'
+            }`}>
+              {isRetail ? 'Retail Checkout' : 'Wholesale Bulk Checkout'}
+            </span>
+          )}
         </div>
 
         {error && (

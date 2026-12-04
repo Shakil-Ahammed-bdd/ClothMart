@@ -22,7 +22,11 @@ import RegisterPage from '../pages/auth/RegisterPage.jsx';
 import UnauthorizedPage from '../pages/public/UnauthorizedPage.jsx';
 
 // Route Guards
-import ProtectedRoute from '../components/common/ProtectedRoute.jsx';
+import ProtectedRoute, {
+  GuestOrRetailRoute,
+  WholesaleApplicantRoute,
+  PublicAuthRoute,
+} from '../components/common/ProtectedRoute.jsx';
 
 // Role Dashboards & Admin Pages
 import CustomerDashboard from '../features/customer/pages/CustomerDashboard.jsx';
@@ -45,16 +49,44 @@ export default function AppRoutes() {
     <Routes>
       {/* ── Public Storefront Routes (Wrapped in PublicLayout with Navbar & Footer) ── */}
       <Route element={<PublicLayout />}>
-        <Route path="/" element={<RetailShopPage />} />
-        <Route path="/shop/retail" element={<RetailShopPage />} />
-        <Route path="/shop/wholesale" element={<WholesaleShopPage />} />
-        <Route path="/shop/wholesale/:slug" element={<WholesaleProductDetailsPage />} />
+        <Route
+          path="/"
+          element={
+            <GuestOrRetailRoute>
+              <RetailShopPage />
+            </GuestOrRetailRoute>
+          }
+        />
+        <Route
+          path="/shop/retail"
+          element={
+            <GuestOrRetailRoute>
+              <RetailShopPage />
+            </GuestOrRetailRoute>
+          }
+        />
+        <Route
+          path="/shop/wholesale"
+          element={
+            <ProtectedRoute allowedRoles={['WHOLESALE_CUSTOMER', 'ADMIN']}>
+              <WholesaleShopPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/shop/wholesale/:slug"
+          element={
+            <ProtectedRoute allowedRoles={['WHOLESALE_CUSTOMER', 'ADMIN']}>
+              <WholesaleProductDetailsPage />
+            </ProtectedRoute>
+          }
+        />
         <Route
           path="/wholesale/apply"
           element={
-            <ProtectedRoute allowedRoles={['CUSTOMER', 'ADMIN']}>
+            <WholesaleApplicantRoute>
               <WholesaleApplyPage />
-            </ProtectedRoute>
+            </WholesaleApplicantRoute>
           }
         />
         <Route
@@ -64,16 +96,16 @@ export default function AppRoutes() {
         <Route
           path="/wholesale/application-status"
           element={
-            <ProtectedRoute>
+            <WholesaleApplicantRoute>
               <WholesaleApplicationStatusPage />
-            </ProtectedRoute>
+            </WholesaleApplicantRoute>
           }
         />
         <Route path="/cart" element={<CartPage />} />
         <Route
           path="/checkout"
           element={
-            <ProtectedRoute>
+            <ProtectedRoute allowedRoles={['CUSTOMER', 'WHOLESALE_CUSTOMER', 'ADMIN']}>
               <CheckoutPage />
             </ProtectedRoute>
           }
@@ -81,7 +113,7 @@ export default function AppRoutes() {
         <Route
           path="/orders"
           element={
-            <ProtectedRoute>
+            <ProtectedRoute allowedRoles={['CUSTOMER', 'WHOLESALE_CUSTOMER', 'ADMIN']}>
               <CustomerOrdersPage />
             </ProtectedRoute>
           }
@@ -89,7 +121,7 @@ export default function AppRoutes() {
         <Route
           path="/orders/:id"
           element={
-            <ProtectedRoute>
+            <ProtectedRoute allowedRoles={['CUSTOMER', 'WHOLESALE_CUSTOMER', 'ADMIN']}>
               <CustomerOrdersPage />
             </ProtectedRoute>
           }
@@ -113,8 +145,22 @@ export default function AppRoutes() {
       </Route>
 
       {/* ── Authentication Pages (Standalone layout) ── */}
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/register" element={<RegisterPage />} />
+      <Route
+        path="/login"
+        element={
+          <PublicAuthRoute>
+            <LoginPage />
+          </PublicAuthRoute>
+        }
+      />
+      <Route
+        path="/register"
+        element={
+          <PublicAuthRoute>
+            <RegisterPage />
+          </PublicAuthRoute>
+        }
+      />
       <Route path="/unauthorized" element={<UnauthorizedPage />} />
 
       {/* ── Protected Admin Routes ── */}

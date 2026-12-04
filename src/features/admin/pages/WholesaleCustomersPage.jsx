@@ -10,7 +10,7 @@ import {
   MapPin,
   RotateCcw,
 } from 'lucide-react';
-import { getWholesaleCustomers, toggleUserStatus } from '../services/adminService.js';
+import { getWholesaleCustomers, toggleUserStatus, revokeWholesaleAccess } from '../services/adminService.js';
 import Button from '../../../components/common/Button.jsx';
 import Badge from '../../../components/common/Badge.jsx';
 import Alert from '../../../components/common/Alert.jsx';
@@ -51,6 +51,21 @@ export default function WholesaleCustomersPage() {
       fetchMerchants();
     } catch (err) {
       setFeedback({ type: 'error', message: err.response?.data?.message || 'Could not update merchant status' });
+    }
+  };
+
+  const handleRevokeWholesale = async (merchant) => {
+    const reason = window.prompt(
+      `Revoke wholesale approval for ${merchant.businessName} (${merchant.email})?\nOptional reason:`,
+      'Wholesale privileges revoked by administrator.'
+    );
+    if (reason === null) return;
+    try {
+      const res = await revokeWholesaleAccess(merchant.id, reason);
+      setFeedback({ type: 'success', message: res.message });
+      fetchMerchants();
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.response?.data?.message || 'Could not revoke wholesale access' });
     }
   };
 
@@ -175,18 +190,28 @@ export default function WholesaleCustomersPage() {
                   {m.ordersCount || 0} Bulk Orders Placed
                 </span>
 
-                <Button
-                  variant={m.isActive ? 'secondary' : 'primary'}
-                  size="sm"
-                  onClick={() => handleToggleStatus(m)}
-                  className={`text-xs py-1.5 px-3 font-semibold ${
-                    m.isActive
-                      ? 'text-red-700 hover:bg-red-50 border-red-200'
-                      : 'bg-emerald-600 hover:bg-emerald-700'
-                  }`}
-                >
-                  {m.isActive ? 'Suspend Privileges' : 'Reactivate Partner'}
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant={m.isActive ? 'secondary' : 'primary'}
+                    size="sm"
+                    onClick={() => handleToggleStatus(m)}
+                    className={`text-xs py-1.5 px-3 font-semibold ${
+                      m.isActive
+                        ? 'text-amber-700 hover:bg-amber-50 border-amber-200'
+                        : 'bg-emerald-600 hover:bg-emerald-700'
+                    }`}
+                  >
+                    {m.isActive ? 'Suspend' : 'Reactivate'}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => handleRevokeWholesale(m)}
+                    className="text-xs py-1.5 px-3 font-semibold text-red-700 hover:bg-red-50 border-red-200"
+                  >
+                    Revoke Approval
+                  </Button>
+                </div>
               </div>
             </div>
           ))}

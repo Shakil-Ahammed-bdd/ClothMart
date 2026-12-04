@@ -5,7 +5,7 @@
 import { useState }             from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Eye, EyeOff, Mail, Lock, ShoppingBag } from 'lucide-react';
-import { useAuth }              from '../../context/AuthContext.jsx';
+import { useAuth, getHomeRouteForUser } from '../../context/AuthContext.jsx';
 import * as authApi             from '../../services/authApi.js';
 import Alert                    from '../../components/common/Alert.jsx';
 import Button                   from '../../components/common/Button.jsx';
@@ -50,11 +50,23 @@ export default function LoginPage() {
       // Persist session in context + localStorage
       login(user, token);
 
-      // Redirect based on role / intended destination
-      if (redirectTarget) return navigate(redirectTarget, { replace: true });
-      if (user.role === 'ADMIN')              return navigate('/admin/dashboard', { replace: true });
-      if (user.role === 'WHOLESALE_CUSTOMER') return navigate('/wholesale/dashboard', { replace: true });
-      navigate('/dashboard', { replace: true });
+      // Redirect based on role / intended destination (without violating role boundaries)
+      const roleHome = getHomeRouteForUser(user);
+      if (redirectTarget) {
+        const isAdminTarget = redirectTarget.startsWith('/admin');
+        const isWholesaleTarget = redirectTarget.startsWith('/shop/wholesale') || redirectTarget.startsWith('/wholesale/dashboard');
+        const isRetailTarget = redirectTarget === '/' || redirectTarget.startsWith('/shop/retail') || redirectTarget === '/dashboard';
+        if (user.role === 'ADMIN' && (isAdminTarget || !isRetailTarget)) {
+          return navigate(redirectTarget, { replace: true });
+        }
+        if (user.role === 'WHOLESALE_CUSTOMER' && !isAdminTarget && !isRetailTarget) {
+          return navigate(redirectTarget, { replace: true });
+        }
+        if (user.role === 'CUSTOMER' && user.wholesaleStatus !== 'PENDING' && user.wholesaleStatus !== 'REJECTED' && !isAdminTarget && !isWholesaleTarget) {
+          return navigate(redirectTarget, { replace: true });
+        }
+      }
+      navigate(roleHome, { replace: true });
     } catch (err) {
       let message = err.response?.data?.message;
       if (!message) {

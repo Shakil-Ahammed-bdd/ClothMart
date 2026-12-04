@@ -75,6 +75,26 @@ export default function DashboardOverview() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          <Link to="/shop/retail">
+            <Button
+              variant="secondary"
+              size="sm"
+              className="bg-white/10 text-white border-white/20 hover:bg-white/20 text-xs py-2 gap-1.5 font-semibold"
+            >
+              <ShoppingBag size={14} /> Visit Retail Storefront
+            </Button>
+          </Link>
+
+          <Link to="/shop/wholesale">
+            <Button
+              variant="secondary"
+              size="sm"
+              className="bg-white/10 text-white border-white/20 hover:bg-white/20 text-xs py-2 gap-1.5 font-semibold"
+            >
+              <Building2 size={14} /> Visit Wholesale Portal
+            </Button>
+          </Link>
+
           <Button
             variant="secondary"
             size="sm"

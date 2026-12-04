@@ -41,18 +41,10 @@ export default function CustomerDashboard() {
         </div>
 
         <div className="bg-primary-50 border border-primary-200 rounded-xl p-4 text-primary-900 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <span>Interested in buying bulk inventory for your retail business at commercial prices?</span>
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
-            <Link to="/shop/wholesale" className="font-bold text-gray-700 hover:text-primary-700 hover:underline">
-              Wholesale Portal
-            </Link>
-            <Link to="/wholesale/application-status" className="font-bold text-gray-700 hover:text-primary-700 hover:underline">
-              Application Status
-            </Link>
-            <Link to="/wholesale/apply" className="font-bold text-primary-700 hover:underline flex items-center gap-1">
-              Apply for Wholesale <ArrowRight size={13} />
-            </Link>
-          </div>
+          <span>Browse the latest retail clothing arrivals, manage your cart, and track live order delivery.</span>
+          <Link to="/shop/retail" className="font-bold text-primary-700 hover:underline flex items-center gap-1 shrink-0">
+            Continue Shopping <ArrowRight size={13} />
+          </Link>
         </div>
       </div>
     </div>

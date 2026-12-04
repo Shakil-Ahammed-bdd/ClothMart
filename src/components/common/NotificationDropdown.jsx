@@ -1,15 +1,14 @@
 // frontend/src/components/common/NotificationDropdown.jsx
-// Interactive in-app notification bell and popover dropdown.
+// Smart in-app notification bell and popover dropdown with auto-acknowledge on open.
 
-import { useState, useEffect, useRef } from 'react';
-import { Link } from 'react-router-dom';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Bell,
   CheckCircle2,
   AlertTriangle,
   Info,
   XCircle,
-  Check,
 } from 'lucide-react';
 import {
   getNotifications,
@@ -19,63 +18,96 @@ import {
 import { useAuth } from '../../context/AuthContext.jsx';
 
 export default function NotificationDropdown() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, isAdmin } = useAuth();
+  const navigate = useNavigate();
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
   const dropdownRef = useRef(null);
 
-  const fetchNotifs = async () => {
+  const fetchUnreadBadge = useCallback(async () => {
     if (!isAuthenticated) return;
     try {
-      const res = await getNotifications();
-      setNotifications(res.data.notifications || []);
-      setUnreadCount(res.data.unreadCount || 0);
+      const res = await getNotifications({ unreadOnly: true });
+      setUnreadCount(res.data?.unreadCount || 0);
     } catch {
-      // Ignore background notification fetch errors
+      // Ignore background polling errors
     }
-  };
+  }, [isAuthenticated]);
 
   useEffect(() => {
-    fetchNotifs();
-    // Poll every 30 seconds for live updates
-    const timer = setInterval(fetchNotifs, 30000);
+    if (!isAuthenticated) {
+      setNotifications([]);
+      setUnreadCount(0);
+      return;
+    }
+    fetchUnreadBadge();
+    const timer = setInterval(fetchUnreadBadge, 30000);
     return () => clearInterval(timer);
-  }, [isAuthenticated]);
+  }, [isAuthenticated, fetchUnreadBadge]);
+
+  const closeAndClearActive = useCallback(() => {
+    setIsOpen(false);
+    setNotifications([]);
+    setError('');
+  }, []);
 
   // Click outside listener
   useEffect(() => {
     const handleClickOutside = (e) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
-        setIsOpen(false);
+        closeAndClearActive();
       }
     };
     if (isOpen) {
       document.addEventListener('mousedown', handleClickOutside);
     }
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [isOpen]);
+  }, [isOpen, closeAndClearActive]);
 
-  const handleMarkRead = async (id, e) => {
-    e.stopPropagation();
+  const handleToggleOpen = async () => {
+    if (isOpen) {
+      closeAndClearActive();
+      return;
+    }
+
+    setIsOpen(true);
+    setLoading(true);
+    setError('');
     try {
-      await markNotificationRead(id);
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
-      );
-      setUnreadCount((c) => Math.max(0, c - 1));
-    } catch (err) {
-      console.error('Failed to mark notification as read:', err);
+      const res = await getNotifications({ unreadOnly: true });
+      const activeUnread = res.data?.notifications || [];
+      setNotifications(activeUnread);
+
+      // Automatically acknowledge displayed notifications in DB & clear unread badge
+      if (activeUnread.length > 0) {
+        setUnreadCount(0);
+        await markAllNotificationsRead();
+      } else {
+        setUnreadCount(0);
+      }
+    } catch {
+      setError('Could not load notifications right now.');
+    } finally {
+      setLoading(false);
     }
   };
 
-  const handleMarkAllRead = async () => {
-    try {
-      await markAllNotificationsRead();
-      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
-      setUnreadCount(0);
-    } catch (err) {
-      console.error('Failed to mark all as read:', err);
+  const handleNotificationClick = async (notif) => {
+    // Remove from active list immediately and ensure it is marked read
+    setNotifications((prev) => prev.filter((n) => n.id !== notif.id));
+    if (!notif.isRead) {
+      try {
+        await markNotificationRead(notif.id);
+      } catch {
+        // Ignore if already marked read on open
+      }
+    }
+    closeAndClearActive();
+    if (notif.link) {
+      navigate(notif.link);
     }
   };
 
@@ -86,10 +118,7 @@ export default function NotificationDropdown() {
       {/* Bell Button */}
       <button
         type="button"
-        onClick={() => {
-          setIsOpen(!isOpen);
-          if (!isOpen) fetchNotifs();
-        }}
+        onClick={handleToggleOpen}
         className="relative p-2 text-gray-600 hover:text-primary-600 hover:bg-gray-100 rounded-lg transition"
         title="Notifications"
         aria-label="View notifications"
@@ -106,45 +135,42 @@ export default function NotificationDropdown() {
       {isOpen && (
         <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-gray-100 rounded-2xl shadow-2xl py-2 z-50 animate-slide-up">
           <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-100">
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-gray-900 text-sm">Notifications</span>
-              {unreadCount > 0 && (
-                <span className="bg-red-100 text-red-700 text-xs px-2 py-0.5 rounded-full font-bold">
-                  {unreadCount} unread
-                </span>
-              )}
-            </div>
-
-            {unreadCount > 0 && (
-              <button
-                onClick={handleMarkAllRead}
-                className="text-xs text-primary-600 hover:underline font-semibold flex items-center gap-1"
-              >
-                <Check size={12} /> Mark all read
-              </button>
+            <span className="font-bold text-gray-900 text-sm">Notifications</span>
+            {notifications.length > 0 && (
+              <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+                {notifications.length} acknowledged
+              </span>
             )}
           </div>
 
           <div className="max-h-80 overflow-y-auto divide-y divide-gray-50">
-            {notifications.length === 0 ? (
+            {loading ? (
               <div className="py-8 text-center text-gray-400 text-xs">
-                <Bell size={24} className="mx-auto text-gray-300 mb-1" />
-                No notifications right now
+                Loading notifications...
+              </div>
+            ) : error ? (
+              <div className="py-8 text-center text-red-500 text-xs px-4">
+                {error}
+              </div>
+            ) : notifications.length === 0 ? (
+              <div className="py-8 text-center text-gray-400 text-xs">
+                <Bell size={24} className="mx-auto text-gray-300 mb-1.5" />
+                No new notifications
               </div>
             ) : (
               notifications.map((notif) => (
-                <div
+                <button
                   key={notif.id}
-                  className={`p-3.5 transition flex items-start gap-3 hover:bg-gray-50/80 ${
-                    !notif.isRead ? 'bg-primary-50/20' : ''
-                  }`}
+                  type="button"
+                  onClick={() => handleNotificationClick(notif)}
+                  className="w-full text-left p-3.5 transition flex items-start gap-3 hover:bg-gray-50/90 bg-primary-50/15"
                 >
                   <div className="mt-0.5 shrink-0">
-                    {notif.type === 'SUCCESS' ? (
+                    {notif.type === 'SUCCESS' || notif.type === 'WHOLESALE_APPROVED' ? (
                       <CheckCircle2 size={18} className="text-emerald-500" />
                     ) : notif.type === 'WARNING' ? (
                       <AlertTriangle size={18} className="text-amber-500" />
-                    ) : notif.type === 'ERROR' ? (
+                    ) : notif.type === 'ERROR' || notif.type === 'WHOLESALE_REJECTED' ? (
                       <XCircle size={18} className="text-red-500" />
                     ) : (
                       <Info size={18} className="text-primary-600" />
@@ -152,40 +178,37 @@ export default function NotificationDropdown() {
                   </div>
 
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-1">
-                      <h4 className="text-xs font-bold text-gray-900 truncate">
-                        {notif.title}
-                      </h4>
-                      {!notif.isRead && (
-                        <button
-                          onClick={(e) => handleMarkRead(notif.id, e)}
-                          title="Mark read"
-                          className="text-[10px] text-gray-400 hover:text-gray-700 shrink-0"
-                        >
-                          Mark read
-                        </button>
-                      )}
-                    </div>
+                    <h4 className="text-xs font-bold text-gray-900 truncate">
+                      {notif.title}
+                    </h4>
                     <p className="text-xs text-gray-600 mt-0.5 line-clamp-2 leading-relaxed">
                       {notif.message}
                     </p>
                     <div className="flex items-center justify-between mt-1 text-[10px] text-gray-400">
-                      <span>{new Date(notif.createdAt).toLocaleDateString()}</span>
+                      <span>{new Date(notif.createdAt).toLocaleString()}</span>
                       {notif.link && (
-                        <Link
-                          to={notif.link}
-                          onClick={() => setIsOpen(false)}
-                          className="text-primary-600 hover:underline font-semibold"
-                        >
+                        <span className="text-primary-600 font-semibold">
                           View Details →
-                        </Link>
+                        </span>
                       )}
                     </div>
                   </div>
-                </div>
+                </button>
               ))
             )}
           </div>
+
+          {isAdmin && (
+            <div className="px-4 pt-2 pb-1 border-t border-gray-100 text-center">
+              <Link
+                to="/admin/notifications"
+                onClick={closeAndClearActive}
+                className="text-xs font-semibold text-purple-700 hover:underline"
+              >
+                View Full Notification History →
+              </Link>
+            </div>
+          )}
         </div>
       )}
     </div>

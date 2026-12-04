@@ -24,28 +24,47 @@ export default function CartPage() {
     wholesaleTotalAmount,
   } = useCart();
 
-  const { isAuthenticated, user } = useAuth();
+  const { user, isAuthenticated, isWholesale, isAdmin } = useAuth();
   const navigate = useNavigate();
+  const [cartError, setCartError] = useState('');
 
-  // Active tab: 'retail' or 'wholesale'
-  const [activeTab, setActiveTab] = useState(() => (wholesaleItems.length > 0 && retailItems.length === 0 ? 'wholesale' : 'retail'));
+  // Strictly lock cart channel to user's storefront role
+  const [activeTab, setActiveTab] = useState(() =>
+    isWholesale ? 'wholesale' : isAdmin && wholesaleItems.length > 0 && retailItems.length === 0 ? 'wholesale' : 'retail'
+  );
 
-  const isRetail = activeTab === 'retail';
+  const effectiveTab = isWholesale ? 'wholesale' : !isAdmin ? 'retail' : activeTab;
+  const isRetail = effectiveTab === 'retail';
   const currentItems = isRetail ? retailItems : wholesaleItems;
   const totalAmount = isRetail ? retailTotalAmount : wholesaleTotalAmount;
   const totalItemsCount = isRetail ? retailTotalItems : wholesaleTotalItems;
 
   const handleCheckout = () => {
+    setCartError('');
+    if (!isRetail) {
+      for (const item of currentItems) {
+        const moq = parseInt(item.moq, 10) || 1;
+        if (item.quantity < moq) {
+          setCartError(`"${item.name}" requires a minimum order quantity (MOQ) of ${moq} units.`);
+          return;
+        }
+        if (item.stock !== undefined && item.quantity > item.stock) {
+          setCartError(`"${item.name}" exceeds available stock (${item.stock} units).`);
+          return;
+        }
+      }
+    }
+
     if (!isAuthenticated) {
       navigate('/login', {
         state: {
-          from: { pathname: '/checkout', search: `?type=${activeTab}` },
+          from: { pathname: '/checkout', search: `?type=${effectiveTab}` },
           checkoutNotice: true,
         },
       });
       return;
     }
-    navigate(`/checkout?type=${activeTab}`);
+    navigate(`/checkout?type=${effectiveTab}`);
   };
 
   return (
@@ -62,41 +81,57 @@ export default function CartPage() {
             </p>
           </div>
 
-          {/* Cart Channel Tabs */}
-          <div className="inline-flex p-1 bg-gray-200 rounded-xl">
-            <button
-              onClick={() => setActiveTab('retail')}
-              className={`flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-bold rounded-lg transition ${
-                activeTab === 'retail'
-                  ? 'bg-white text-primary-600 shadow-sm'
-                  : 'text-gray-600 hover:text-gray-900'
-              }`}
-            >
-              <ShoppingBag size={16} />
-              Retail Cart
-              {retailTotalItems > 0 && (
-                <span className="bg-primary-100 text-primary-700 text-xs px-2 py-0.5 rounded-full">
-                  {retailTotalItems}
-                </span>
+          {/* Cart Channel Badge / Tabs (Role-Restricted) */}
+          {isAdmin ? (
+            <div className="inline-flex p-1 bg-gray-200 rounded-xl">
+              <button
+                onClick={() => setActiveTab('retail')}
+                className={`flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-bold rounded-lg transition ${
+                  effectiveTab === 'retail'
+                    ? 'bg-white text-primary-600 shadow-sm'
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                <ShoppingBag size={16} />
+                Retail Cart
+                {retailTotalItems > 0 && (
+                  <span className="bg-primary-100 text-primary-700 text-xs px-2 py-0.5 rounded-full">
+                    {retailTotalItems}
+                  </span>
+                )}
+              </button>
+              <button
+                onClick={() => setActiveTab('wholesale')}
+                className={`flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-bold rounded-lg transition ${
+                  effectiveTab === 'wholesale'
+                    ? 'bg-white text-indigo-700 shadow-sm'
+                    : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                <Building2 size={16} />
+                Wholesale Cart
+                {wholesaleTotalItems > 0 && (
+                  <span className="bg-indigo-100 text-indigo-700 text-xs px-2 py-0.5 rounded-full">
+                    {wholesaleTotalItems}
+                  </span>
+                )}
+              </button>
+            </div>
+          ) : (
+            <div className="inline-flex items-center gap-2 px-4 py-2 bg-white border border-gray-200 rounded-xl text-xs sm:text-sm font-bold text-gray-800 shadow-sm">
+              {isWholesale ? (
+                <>
+                  <Building2 size={16} className="text-indigo-600" />
+                  <span>Wholesale Bulk Cart ({wholesaleTotalItems})</span>
+                </>
+              ) : (
+                <>
+                  <ShoppingBag size={16} className="text-primary-600" />
+                  <span>Retail Cart ({retailTotalItems})</span>
+                </>
               )}
-            </button>
-            <button
-              onClick={() => setActiveTab('wholesale')}
-              className={`flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-bold rounded-lg transition ${
-                activeTab === 'wholesale'
-                  ? 'bg-white text-indigo-700 shadow-sm'
-                  : 'text-gray-600 hover:text-gray-900'
-              }`}
-            >
-              <Building2 size={16} />
-              Wholesale Cart
-              {wholesaleTotalItems > 0 && (
-                <span className="bg-indigo-100 text-indigo-700 text-xs px-2 py-0.5 rounded-full">
-                  {wholesaleTotalItems}
-                </span>
-              )}
-            </button>
-          </div>
+            </div>
+          )}
         </div>
 
         {/* Cart Contents */}
@@ -146,7 +181,7 @@ export default function CartPage() {
                       <div key={item.variantId} className="p-4 sm:p-5 flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
                         <div className="flex items-center gap-4">
                           <img
-                            src={item.image || 'https://images.unsplash.com/photo-1596755094514-f87e34085b2c?w=120'}
+                            src={item.image || item.imageUrl || 'https://images.unsplash.com/photo-1596755094514-f87e34085b2c?w=120'}
                             alt={item.name}
                             className="w-16 h-16 object-cover rounded-lg border border-gray-200 shrink-0"
                           />
@@ -169,12 +204,15 @@ export default function CartPage() {
                         <div className="flex items-center justify-between sm:justify-end gap-6 w-full sm:w-auto">
                           <div className="flex items-center border border-gray-300 rounded-lg overflow-hidden bg-white">
                             <button
+                              type="button"
+                              disabled={!isRetail && item.quantity <= moq}
                               onClick={() => {
-                                const newQty = item.quantity - (isRetail ? 1 : Math.max(1, Math.floor(moq / 2)));
+                                setCartError('');
+                                const newQty = item.quantity - 1;
                                 if (isRetail) updateRetailQty(item.variantId, newQty);
                                 else updateWholesaleQty(item.variantId, newQty);
                               }}
-                              className="px-3 py-1.5 text-gray-600 hover:bg-gray-100 font-bold text-sm"
+                              className="px-3 py-1.5 text-gray-600 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-sm"
                             >
                               -
                             </button>
@@ -182,12 +220,15 @@ export default function CartPage() {
                               {item.quantity}
                             </span>
                             <button
+                              type="button"
+                              disabled={item.stock !== undefined && item.quantity >= item.stock}
                               onClick={() => {
-                                const newQty = item.quantity + (isRetail ? 1 : Math.max(1, Math.floor(moq / 2)));
+                                setCartError('');
+                                const newQty = item.quantity + 1;
                                 if (isRetail) updateRetailQty(item.variantId, newQty);
                                 else updateWholesaleQty(item.variantId, newQty);
                               }}
-                              className="px-3 py-1.5 text-gray-600 hover:bg-gray-100 font-bold text-sm"
+                              className="px-3 py-1.5 text-gray-600 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-sm"
                             >
                               +
                             </button>
@@ -245,6 +286,13 @@ export default function CartPage() {
                     <span className="text-primary-600">৳{totalAmount.toLocaleString()}</span>
                   </div>
                 </div>
+
+                {cartError && (
+                  <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 flex items-start gap-2">
+                    <AlertCircle size={16} className="shrink-0 mt-0.5" />
+                    <span>{cartError}</span>
+                  </div>
+                )}
 
                 {!isRetail && user?.role !== 'WHOLESALE_CUSTOMER' && user?.role !== 'ADMIN' && (
                   <div className="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800 flex items-start gap-2">

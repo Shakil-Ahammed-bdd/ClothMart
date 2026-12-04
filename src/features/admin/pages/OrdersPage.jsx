@@ -10,8 +10,14 @@ import {
   XCircle,
   Eye,
   User,
+  Truck,
 } from 'lucide-react';
-import { getAdminOrders, getAdminOrderById, updateOrderStatus } from '../services/adminService.js';
+import {
+  getAdminOrders,
+  getAdminOrderById,
+  updateOrderStatus,
+  updateOrderDelivery,
+} from '../services/adminService.js';
 import Button from '../../../components/common/Button.jsx';
 import Badge from '../../../components/common/Badge.jsx';
 import Alert from '../../../components/common/Alert.jsx';
@@ -28,20 +34,62 @@ const ALLOWED_TRANSITIONS = {
   CANCELLED: [], // Terminal
 };
 
+// Valid delivery status transitions
+const ALLOWED_DELIVERY_TRANSITIONS = {
+  PENDING: ['CONFIRMED', 'PROCESSING', 'READY_FOR_DISPATCH', 'CANCELLED'],
+  CONFIRMED: ['PROCESSING', 'READY_FOR_DISPATCH', 'SHIPPED', 'CANCELLED'],
+  PROCESSING: ['READY_FOR_DISPATCH', 'SHIPPED', 'CANCELLED'],
+  READY_FOR_DISPATCH: ['SHIPPED', 'OUT_FOR_DELIVERY', 'CANCELLED'],
+  SHIPPED: ['OUT_FOR_DELIVERY', 'DELIVERED', 'DELIVERY_FAILED', 'RETURNED'],
+  OUT_FOR_DELIVERY: ['DELIVERED', 'DELIVERY_FAILED', 'RETURNED'],
+  DELIVERY_FAILED: ['READY_FOR_DISPATCH', 'OUT_FOR_DELIVERY', 'RETURNED', 'CANCELLED'],
+  RETURNED: [],
+  DELIVERED: [],
+  CANCELLED: [],
+};
+
+const DELIVERY_STATUS_LIST = [
+  'ALL',
+  'PENDING',
+  'CONFIRMED',
+  'PROCESSING',
+  'READY_FOR_DISPATCH',
+  'SHIPPED',
+  'OUT_FOR_DELIVERY',
+  'DELIVERED',
+  'DELIVERY_FAILED',
+  'RETURNED',
+  'CANCELLED',
+];
+
 export default function OrdersPage() {
   const [orders, setOrders] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
+  const [awaitingDispatchCount, setAwaitingDispatchCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [deliveryFilter, setDeliveryFilter] = useState('ALL');
+  const [awaitingOnly, setAwaitingOnly] = useState(false);
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [typeFilter, setTypeFilter] = useState('ALL');
   const [search, setSearch] = useState('');
   const [feedback, setFeedback] = useState(null);
 
   // Order Details Modal State
   const [selectedOrder, setSelectedOrder] = useState(null);
-  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [_detailsLoading, setDetailsLoading] = useState(false);
   const [transitionNotes, setTransitionNotes] = useState('');
   const [transitionSubmitting, setTransitionSubmitting] = useState(false);
+
+  // Delivery Update Form State
+  const [deliveryForm, setDeliveryForm] = useState({
+    deliveryStatus: 'PENDING',
+    deliveryPartner: '',
+    trackingNumber: '',
+    deliveryNotes: '',
+  });
+  const [deliverySubmitting, setDeliverySubmitting] = useState(false);
 
   const fetchOrders = async (page = 1) => {
     setLoading(true);
@@ -49,12 +97,17 @@ export default function OrdersPage() {
     try {
       const res = await getAdminOrders({
         status: statusFilter,
+        deliveryStatus: deliveryFilter,
+        awaitingDispatch: awaitingOnly ? 'true' : undefined,
+        dateFrom: dateFrom || undefined,
+        dateTo: dateTo || undefined,
         orderType: typeFilter,
         search,
         page,
         limit: 10,
       });
       setOrders(res.data.orders || []);
+      setAwaitingDispatchCount(res.data.summary?.awaitingDispatchCount || 0);
       setPagination(res.data.pagination || { page: 1, totalPages: 1, total: 0 });
     } catch (err) {
       setFeedback({ type: 'error', message: err.response?.data?.message || 'Failed to load orders' });
@@ -65,7 +118,16 @@ export default function OrdersPage() {
 
   useEffect(() => {
     fetchOrders(1);
-  }, [statusFilter, typeFilter]);
+  }, [statusFilter, deliveryFilter, awaitingOnly, typeFilter, dateFrom, dateTo]);
+
+  const syncModalDeliveryForm = (ord) => {
+    setDeliveryForm({
+      deliveryStatus: ord.deliveryStatus || ord.status || 'PENDING',
+      deliveryPartner: ord.deliveryPartner || '',
+      trackingNumber: ord.trackingNumber || '',
+      deliveryNotes: ord.deliveryNotes || '',
+    });
+  };
 
   const handleOpenDetails = async (orderId) => {
     setDetailsLoading(true);
@@ -73,10 +135,43 @@ export default function OrdersPage() {
     try {
       const res = await getAdminOrderById(orderId);
       setSelectedOrder(res.data);
+      syncModalDeliveryForm(res.data);
     } catch (err) {
       setFeedback({ type: 'error', message: err.response?.data?.message || 'Failed to load order details' });
     } finally {
       setDetailsLoading(false);
+    }
+  };
+
+  const handleDeliveryUpdate = async (e) => {
+    e.preventDefault();
+    if (!selectedOrder || deliverySubmitting) return;
+
+    if (deliveryForm.deliveryStatus === 'CANCELLED') {
+      const ok = window.confirm(
+        `Cancel order #${selectedOrder.id} via delivery update? Inventory will be restored.`
+      );
+      if (!ok) return;
+    }
+
+    setDeliverySubmitting(true);
+    try {
+      await updateOrderDelivery(selectedOrder.id, deliveryForm);
+      setFeedback({
+        type: 'success',
+        message: `Order #${selectedOrder.id} delivery updated to ${deliveryForm.deliveryStatus.replace(/_/g, ' ')}.`,
+      });
+      const refreshed = await getAdminOrderById(selectedOrder.id);
+      setSelectedOrder(refreshed.data);
+      syncModalDeliveryForm(refreshed.data);
+      fetchOrders(pagination.page);
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        message: err.response?.data?.message || 'Failed to update delivery status',
+      });
+    } finally {
+      setDeliverySubmitting(false);
     }
   };
 
@@ -167,47 +262,93 @@ export default function OrdersPage() {
       )}
 
       {/* Navigation Filter Tabs */}
-      <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-col md:flex-row gap-4 items-stretch md:items-center justify-between">
-        {/* Status Pills */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          {['ALL', 'PENDING', 'CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED'].map((st) => (
+      <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm space-y-3">
+        <div className="flex flex-col md:flex-row gap-4 items-stretch md:items-center justify-between">
+          {/* Status Pills */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {['ALL', 'PENDING', 'CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED'].map((st) => (
+              <button
+                key={st}
+                onClick={() => setStatusFilter(st)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                  statusFilter === st
+                    ? 'bg-purple-700 text-white shadow-sm'
+                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                }`}
+              >
+                {st === 'ALL' ? 'All Statuses' : st}
+              </button>
+            ))}
             <button
-              key={st}
-              onClick={() => setStatusFilter(st)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                statusFilter === st
-                  ? 'bg-purple-700 text-white shadow-sm'
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+              onClick={() => setAwaitingOnly((v) => !v)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition inline-flex items-center gap-1.5 ${
+                awaitingOnly
+                  ? 'bg-amber-600 text-white shadow-sm'
+                  : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
               }`}
             >
-              {st === 'ALL' ? 'All Statuses' : st}
+              <Truck size={13} /> Awaiting Dispatch ({awaitingDispatchCount})
             </button>
-          ))}
-        </div>
+          </div>
 
-        {/* Order Type & Search */}
-        <div className="flex items-center gap-3">
-          <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-            className="text-xs font-bold border border-gray-200 rounded-lg px-3 py-2 bg-white text-gray-700 focus:ring-1 focus:ring-purple-600 outline-none"
-          >
-            <option value="ALL">All Types</option>
-            <option value="RETAIL">Retail Orders</option>
-            <option value="WHOLESALE">Wholesale Orders</option>
-          </select>
-
+          {/* Search */}
           <div className="relative">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
               type="text"
-              placeholder="Search order ID or phone..."
+              placeholder="Search ID, name, phone, tracking..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && fetchOrders(1)}
-              className="text-xs pl-8 pr-3 py-2 border border-gray-200 rounded-lg outline-none focus:ring-1 focus:ring-purple-600 w-44"
+              className="text-xs pl-8 pr-3 py-2 border border-gray-200 rounded-lg outline-none focus:ring-1 focus:ring-purple-600 w-full md:w-64"
             />
           </div>
+        </div>
+
+        {/* Secondary Filters: Channel, Delivery Status, Date Range */}
+        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-gray-100 text-xs">
+          <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+            className="text-xs font-bold border border-gray-200 rounded-lg px-3 py-1.5 bg-white text-gray-700 focus:ring-1 focus:ring-purple-600 outline-none"
+          >
+            <option value="ALL">All Channels</option>
+            <option value="RETAIL">Retail Orders</option>
+            <option value="WHOLESALE">Wholesale Orders</option>
+          </select>
+
+          <select
+            value={deliveryFilter}
+            onChange={(e) => setDeliveryFilter(e.target.value)}
+            className="text-xs font-bold border border-gray-200 rounded-lg px-3 py-1.5 bg-white text-gray-700 focus:ring-1 focus:ring-purple-600 outline-none"
+          >
+            {DELIVERY_STATUS_LIST.map((ds) => (
+              <option key={ds} value={ds}>
+                {ds === 'ALL' ? 'All Delivery Statuses' : `Delivery: ${ds.replace(/_/g, ' ')}`}
+              </option>
+            ))}
+          </select>
+
+          <div className="flex items-center gap-1.5">
+            <span className="text-gray-400 font-semibold">From:</span>
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+              className="text-xs border border-gray-200 rounded-lg px-2 py-1 text-gray-700"
+            />
+            <span className="text-gray-400 font-semibold">To:</span>
+            <input
+              type="date"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+              className="text-xs border border-gray-200 rounded-lg px-2 py-1 text-gray-700"
+            />
+          </div>
+
+          <Button variant="secondary" size="sm" onClick={() => fetchOrders(1)} className="text-xs py-1">
+            Apply
+          </Button>
         </div>
       </div>
 
@@ -233,7 +374,8 @@ export default function OrdersPage() {
                   <th className="py-3 px-4">Channel</th>
                   <th className="py-3 px-4">Total Amount</th>
                   <th className="py-3 px-4">Payment</th>
-                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4">Order Status</th>
+                  <th className="py-3 px-4">Delivery Status</th>
                   <th className="py-3 px-4">Date</th>
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
@@ -267,6 +409,16 @@ export default function OrdersPage() {
                     </td>
                     <td className="py-3.5 px-4">
                       {getStatusBadge(ord.status)}
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                        <Truck size={11} /> {(ord.deliveryStatus || ord.status).replace(/_/g, ' ')}
+                      </span>
+                      {ord.trackingNumber && (
+                        <div className="text-[10px] text-gray-400 mt-0.5 font-mono">
+                          #{ord.trackingNumber}
+                        </div>
+                      )}
                     </td>
                     <td className="py-3.5 px-4 text-gray-500 text-[11px]">
                       {new Date(ord.createdAt).toLocaleDateString()}
@@ -392,6 +544,79 @@ export default function OrdersPage() {
               )}
             </div>
 
+            {/* Delivery & Dispatch Management Panel */}
+            <form onSubmit={handleDeliveryUpdate} className="p-4 bg-indigo-50/50 border border-indigo-100 rounded-xl space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-indigo-900 uppercase tracking-wide flex items-center gap-1.5">
+                  <Truck size={14} /> Delivery &amp; Dispatch Tracking
+                </span>
+                <span className="text-[11px] font-bold text-indigo-700">
+                  Current: {(selectedOrder.deliveryStatus || selectedOrder.status).replace(/_/g, ' ')}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="text-[10px] font-bold text-gray-500 uppercase block mb-1">
+                    Next Delivery Status
+                  </label>
+                  <select
+                    value={deliveryForm.deliveryStatus}
+                    onChange={(e) => setDeliveryForm((prev) => ({ ...prev, deliveryStatus: e.target.value }))}
+                    className="input text-xs bg-white py-1.5"
+                  >
+                    <option value={selectedOrder.deliveryStatus || selectedOrder.status}>
+                      Keep: {(selectedOrder.deliveryStatus || selectedOrder.status).replace(/_/g, ' ')}
+                    </option>
+                    {(ALLOWED_DELIVERY_TRANSITIONS[selectedOrder.deliveryStatus || selectedOrder.status] || []).map((ds) => (
+                      <option key={ds} value={ds}>
+                        {ds.replace(/_/g, ' ')}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-bold text-gray-500 uppercase block mb-1">
+                    Delivery Partner / Courier
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. ClothMart Express, RedX, Pathao"
+                    value={deliveryForm.deliveryPartner}
+                    onChange={(e) => setDeliveryForm((prev) => ({ ...prev, deliveryPartner: e.target.value }))}
+                    className="input text-xs bg-white py-1.5"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-bold text-gray-500 uppercase block mb-1">
+                    Tracking Number
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. TRK-DHK-10042"
+                    value={deliveryForm.trackingNumber}
+                    onChange={(e) => setDeliveryForm((prev) => ({ ...prev, trackingNumber: e.target.value }))}
+                    className="input text-xs bg-white py-1.5"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  placeholder="Delivery notes (dispatch bay, rider phone, failed reason)..."
+                  value={deliveryForm.deliveryNotes}
+                  onChange={(e) => setDeliveryForm((prev) => ({ ...prev, deliveryNotes: e.target.value }))}
+                  className="input text-xs bg-white flex-1 py-1.5"
+                />
+                <Button type="submit" variant="primary" size="sm" loading={deliverySubmitting} className="text-xs font-bold shrink-0">
+                  Save Delivery Update
+                </Button>
+              </div>
+            </form>
+
             {/* Purchased Items (Stored Price Snapshots) */}
             <div>
               <h4 className="text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">
@@ -403,7 +628,7 @@ export default function OrdersPage() {
                     <div>
                       <div className="font-bold text-gray-900">{item.productName}</div>
                       <div className="text-[11px] text-gray-500 mt-0.5">
-                        SKU: {item.sku} • Size: <strong>{item.size}</strong> • Color: <strong>{item.color}</strong>
+                        Size: <strong>{item.variantSize || item.size || 'N/A'}</strong> • Color: <strong>{item.variantColor || item.color || 'N/A'}</strong>
                       </div>
                     </div>
                     <div className="text-right">
@@ -456,7 +681,12 @@ export default function OrdersPage() {
                 {selectedOrder.statusHistory?.map((h) => (
                   <div key={h.id} className="flex items-start justify-between border-b border-gray-200/60 pb-2 last:border-b-0 last:pb-0">
                     <div>
-                      <span className="font-bold text-gray-900">{h.status}</span>
+                      <span className="font-bold text-gray-900">
+                        {h.status}
+                        {h.deliveryStatus && h.deliveryStatus !== h.status
+                          ? ` · Delivery: ${h.deliveryStatus.replace(/_/g, ' ')}`
+                          : ''}
+                      </span>
                       {h.notes && <p className="text-[11px] text-gray-600 mt-0.5">{h.notes}</p>}
                     </div>
                     <div className="text-right text-[10px] text-gray-400">

@@ -8,6 +8,22 @@ import * as authApi from '../services/authApi.js';
 
 const AuthContext = createContext(null);
 
+export function getHomeRouteForUser(user) {
+  if (!user) return '/';
+  if (user.role === 'ADMIN') return '/admin/dashboard';
+  const wsStatus =
+    user.wholesaleStatus ||
+    user.wholesaleApplication?.status ||
+    (user.role === 'WHOLESALE_CUSTOMER' ? 'APPROVED' : 'NOT_APPLIED');
+  if (user.role === 'WHOLESALE_CUSTOMER' && wsStatus !== 'PENDING' && wsStatus !== 'REJECTED') {
+    return '/shop/wholesale';
+  }
+  if (wsStatus === 'PENDING' || wsStatus === 'REJECTED') {
+    return '/wholesale/application-status';
+  }
+  return '/shop/retail';
+}
+
 export function AuthProvider({ children }) {
   const [user,    setUser]    = useState(null);
   const [token,   setToken]   = useState(null);
@@ -55,6 +71,14 @@ export function AuthProvider({ children }) {
     return () => { active = false; };
   }, [refreshUser]);
 
+  useEffect(() => {
+    const handleForceRefresh = () => {
+      refreshUser();
+    };
+    window.addEventListener('clothmart:auth-refresh', handleForceRefresh);
+    return () => window.removeEventListener('clothmart:auth-refresh', handleForceRefresh);
+  }, [refreshUser]);
+
   /** Persist session after a successful login */
   const login = (userData, jwtToken) => {
     setUser(userData);
@@ -72,9 +96,19 @@ export function AuthProvider({ children }) {
   };
 
   // Role helpers
-  const isAdmin     = user?.role === 'ADMIN';
-  const isWholesale = user?.role === 'WHOLESALE_CUSTOMER';
-  const isCustomer  = user?.role === 'CUSTOMER';
+  const wholesaleStatus =
+    user?.wholesaleStatus ||
+    user?.wholesaleApplication?.status ||
+    (user?.role === 'WHOLESALE_CUSTOMER' ? 'APPROVED' : 'NOT_APPLIED');
+  const isAdmin = user?.role === 'ADMIN';
+  const isPendingWholesale = user?.role === 'CUSTOMER' && wholesaleStatus === 'PENDING';
+  const isRejectedWholesale = user?.role === 'CUSTOMER' && wholesaleStatus === 'REJECTED';
+  const isWholesale =
+    user?.role === 'WHOLESALE_CUSTOMER' &&
+    wholesaleStatus !== 'PENDING' &&
+    wholesaleStatus !== 'REJECTED';
+  const isCustomer = user?.role === 'CUSTOMER' && !isPendingWholesale && !isRejectedWholesale;
+  const homeRoute = getHomeRouteForUser(user);
 
   return (
     <AuthContext.Provider
@@ -86,6 +120,10 @@ export function AuthProvider({ children }) {
         isAdmin,
         isWholesale,
         isCustomer,
+        isPendingWholesale,
+        isRejectedWholesale,
+        wholesaleStatus,
+        homeRoute,
         login,
         logout,
         refreshUser,

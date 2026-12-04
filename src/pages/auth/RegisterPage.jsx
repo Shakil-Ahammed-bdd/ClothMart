@@ -7,6 +7,7 @@ import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Eye, EyeOff, User, Mail, Lock, Phone, ShoppingBag, Building2, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import * as authApi from '../../services/authApi.js';
+import { submitWholesaleApplication } from '../../features/wholesale/services/wholesaleService.js';
 import Alert from '../../components/common/Alert.jsx';
 import Button from '../../components/common/Button.jsx';
 
@@ -73,7 +74,7 @@ function FormField({
 export default function RegisterPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { login } = useAuth();
+  const { login, refreshUser } = useAuth();
 
   const fromObj = location.state?.from;
   const queryRedirect = new URLSearchParams(location.search).get('redirect');
@@ -94,6 +95,10 @@ export default function RegisterPage() {
     password: '',
     confirmPassword: '',
     phone: '',
+    businessName: '',
+    businessType: 'Retailer (Physical Clothing Store)',
+    businessAddress: '',
+    description: '',
   });
 
   const [showPass, setShowPass] = useState(false);
@@ -145,6 +150,21 @@ export default function RegisterPage() {
       errs.phone = 'Please provide a valid Bangladeshi phone number (e.g. 01XXXXXXXXX)';
     }
 
+    if (accountType === 'WHOLESALE') {
+      if (!form.phone.trim()) {
+        errs.phone = 'Business phone number is required for wholesale registration';
+      }
+      if (!form.businessName.trim() || form.businessName.trim().length < 2) {
+        errs.businessName = 'Business name is required (at least 2 characters)';
+      }
+      if (!form.businessAddress.trim() || form.businessAddress.trim().length < 5) {
+        errs.businessAddress = 'Business address is required (at least 5 characters)';
+      }
+      if (!form.description.trim() || form.description.trim().length < 10) {
+        errs.description = 'Business description must be at least 10 characters';
+      }
+    }
+
     return errs;
   };
 
@@ -172,12 +192,19 @@ export default function RegisterPage() {
       login(user, token);
 
       if (accountType === 'WHOLESALE') {
-        navigate('/wholesale/apply', {
-          replace: true,
-          state: { fromRegistration: true, returnTo: redirectTarget },
+        await submitWholesaleApplication({
+          businessName: form.businessName.trim(),
+          contactPerson: form.name.trim(),
+          businessEmail: form.email.trim(),
+          phone: form.phone.trim(),
+          businessAddress: form.businessAddress.trim(),
+          businessType: form.businessType,
+          description: form.description.trim(),
         });
+        await refreshUser();
+        navigate('/wholesale/application-status', { replace: true });
       } else {
-        navigate(redirectTarget || '/dashboard', { replace: true });
+        navigate(redirectTarget || '/shop/retail', { replace: true });
       }
     } catch (err) {
       const serverErrors = err.response?.data?.errors;
@@ -350,6 +377,66 @@ export default function RegisterPage() {
                 autoComplete="email"
                 required
               />
+
+              {accountType === 'WHOLESALE' && (
+                <div className="space-y-4 pt-2 border-t border-indigo-100">
+                  <p className="text-xs font-bold text-indigo-700 uppercase tracking-wider">
+                    Wholesale Business Application (Pending Admin Approval)
+                  </p>
+                  <FormField
+                    id="businessName"
+                    label="Business / Store Name"
+                    icon={Building2}
+                    placeholder="e.g. Dhaka Apparel Mart"
+                    value={form.businessName}
+                    onChange={handleChange}
+                    error={fieldErrors.businessName}
+                    required
+                  />
+                  <div>
+                    <label htmlFor="businessType" className="label">
+                      Business Type<span className="text-red-500 ml-0.5">*</span>
+                    </label>
+                    <select
+                      id="businessType"
+                      name="businessType"
+                      value={form.businessType}
+                      onChange={handleChange}
+                      className="input"
+                    >
+                      <option value="Retailer (Physical Clothing Store)">Retailer (Physical Clothing Store)</option>
+                      <option value="Boutique Store">Boutique Store</option>
+                      <option value="Distributor / Wholesaler">Distributor / Wholesaler</option>
+                      <option value="Online Clothing Brand">Online Clothing Brand</option>
+                    </select>
+                  </div>
+                  <FormField
+                    id="businessAddress"
+                    label="Business Address"
+                    placeholder="Full shop / warehouse address"
+                    value={form.businessAddress}
+                    onChange={handleChange}
+                    error={fieldErrors.businessAddress}
+                    required
+                  />
+                  <div>
+                    <label htmlFor="description" className="label">
+                      Business Description<span className="text-red-500 ml-0.5">*</span>
+                    </label>
+                    <textarea
+                      id="description"
+                      name="description"
+                      rows={2}
+                      value={form.description}
+                      onChange={handleChange}
+                      placeholder="Briefly describe your store and monthly bulk clothing needs..."
+                      className={`input ${fieldErrors.description ? 'input-error' : ''}`}
+                      required
+                    />
+                    {fieldErrors.description && <p className="error-text">{fieldErrors.description}</p>}
+                  </div>
+                </div>
+              )}
 
               <FormField
                 id="password"

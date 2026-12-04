@@ -3,8 +3,11 @@
 
 import { Link } from 'react-router-dom';
 import { Phone, Mail, MapPin, ShieldCheck, Truck, RefreshCw } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext.jsx';
 
 export default function Footer() {
+  const { isAuthenticated, isAdmin, isWholesale, isPendingWholesale, isRejectedWholesale } = useAuth();
+  const isApplicant = isPendingWholesale || isRejectedWholesale;
   return (
     <footer className="bg-gray-900 text-gray-300 pt-12 pb-8 border-t border-gray-800">
       <div className="container-page">
@@ -61,38 +64,67 @@ export default function Footer() {
             </div>
           </div>
 
-          {/* Retail Shopping */}
-          <div>
-            <h5 className="text-sm font-semibold text-white mb-3">Retail Store</h5>
-            <ul className="space-y-2 text-xs text-gray-400">
-              <li><Link to="/shop/retail" className="hover:text-primary-400">Men's Apparel</Link></li>
-              <li><Link to="/shop/retail" className="hover:text-primary-400">Women's Fashion</Link></li>
-              <li><Link to="/shop/retail" className="hover:text-primary-400">Kids Collection</Link></li>
-              <li><Link to="/shop/retail" className="hover:text-primary-400">Seasonal Offers</Link></li>
-              <li><Link to="/shop/retail" className="hover:text-primary-400">New Arrivals</Link></li>
-            </ul>
-          </div>
+          {/* Role-Specific Storefront Links */}
+          {!isWholesale && !isApplicant && !isAdmin && (
+            <div>
+              <h5 className="text-sm font-semibold text-white mb-3">Retail Store</h5>
+              <ul className="space-y-2 text-xs text-gray-400">
+                <li><Link to="/shop/retail" className="hover:text-primary-400">Men&apos;s Apparel</Link></li>
+                <li><Link to="/shop/retail" className="hover:text-primary-400">Women&apos;s Fashion</Link></li>
+                <li><Link to="/shop/retail" className="hover:text-primary-400">Kids Collection</Link></li>
+                <li><Link to="/shop/retail" className="hover:text-primary-400">Seasonal Offers</Link></li>
+                <li><Link to="/shop/retail" className="hover:text-primary-400">New Arrivals</Link></li>
+              </ul>
+            </div>
+          )}
 
-          {/* Wholesale */}
-          <div>
-            <h5 className="text-sm font-semibold text-white mb-3">Wholesale</h5>
-            <ul className="space-y-2 text-xs text-gray-400">
-              <li><Link to="/shop/wholesale" className="hover:text-primary-400">Become a Wholesale Partner</Link></li>
-              <li><Link to="/wholesale/apply" className="hover:text-primary-400">Wholesale Application</Link></li>
-              <li><Link to="/login" state={{ from: { pathname: '/shop/wholesale' } }} className="hover:text-primary-400">Wholesale Login</Link></li>
-              <li><Link to="/wholesale/application-status" className="hover:text-primary-400">Application Status</Link></li>
-              <li><Link to="/shop/wholesale" className="hover:text-primary-400">Wholesale Terms &amp; MOQ</Link></li>
-            </ul>
-          </div>
+          {(isWholesale || isApplicant || !isAuthenticated) && (
+            <div>
+              <h5 className="text-sm font-semibold text-white mb-3">Wholesale</h5>
+              <ul className="space-y-2 text-xs text-gray-400">
+                {isWholesale ? (
+                  <>
+                    <li><Link to="/shop/wholesale" className="hover:text-primary-400">Wholesale Catalogue</Link></li>
+                    <li><Link to="/wholesale/dashboard" className="hover:text-primary-400">Wholesale Home</Link></li>
+                    <li><Link to="/cart" className="hover:text-primary-400">Bulk Cart</Link></li>
+                    <li><Link to="/orders" className="hover:text-primary-400">Wholesale Orders</Link></li>
+                  </>
+                ) : isApplicant ? (
+                  <>
+                    <li><Link to="/wholesale/application-status" className="hover:text-primary-400">Application Status</Link></li>
+                    {isRejectedWholesale && (
+                      <li><Link to="/wholesale/apply" className="hover:text-primary-400">Update Application</Link></li>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <li><Link to="/register" state={{ accountType: 'WHOLESALE' }} className="hover:text-primary-400">Wholesale Registration</Link></li>
+                    <li><Link to="/login" className="hover:text-primary-400">Wholesale Partner Sign In</Link></li>
+                  </>
+                )}
+              </ul>
+            </div>
+          )}
 
           {/* Customer & Help */}
           <div>
             <h5 className="text-sm font-semibold text-white mb-3">Account &amp; Support</h5>
             <ul className="space-y-2 text-xs text-gray-400">
-              <li><Link to="/login" className="hover:text-primary-400">Sign In</Link></li>
-              <li><Link to="/register" className="hover:text-primary-400">Create Account</Link></li>
-              <li><Link to="/orders" className="hover:text-primary-400">My Orders</Link></li>
-              <li><Link to="/admin/dashboard" className="hover:text-primary-400">Admin Portal</Link></li>
+              {!isAuthenticated ? (
+                <>
+                  <li><Link to="/login" className="hover:text-primary-400">Sign In</Link></li>
+                  <li><Link to="/register" className="hover:text-primary-400">Create Account</Link></li>
+                </>
+              ) : (
+                <>
+                  {!isApplicant && !isAdmin && (
+                    <li><Link to="/orders" className="hover:text-primary-400">My Orders</Link></li>
+                  )}
+                  {isAdmin && (
+                    <li><Link to="/admin/dashboard" className="hover:text-primary-400">Admin Portal</Link></li>
+                  )}
+                </>
+              )}
             </ul>
           </div>
         </div>

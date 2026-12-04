@@ -7,13 +7,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import Button from '../../components/common/Button.jsx';
 
 export default function UnauthorizedPage() {
-  const { user } = useAuth();
-
-  const getDashboardPath = () => {
-    if (user?.role === 'ADMIN') return '/admin/dashboard';
-    if (user?.role === 'WHOLESALE_CUSTOMER') return '/wholesale/dashboard';
-    return '/dashboard';
-  };
+  const { user, homeRoute } = useAuth();
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
@@ -24,7 +18,7 @@ export default function UnauthorizedPage() {
         
         <h1 className="text-2xl font-bold text-gray-900 mb-2">Access Denied</h1>
         <p className="text-gray-600 text-sm mb-4">
-          You do not have permission to view this page. This area is restricted.
+          You do not have permission to view this page. This area is restricted to authorized roles.
         </p>
 
         {user && (
@@ -35,14 +29,9 @@ export default function UnauthorizedPage() {
         )}
 
         <div className="flex flex-col gap-2">
-          <Link to={getDashboardPath()}>
+          <Link to={homeRoute}>
             <Button variant="primary" fullWidth className="gap-2">
-              <Home size={16} /> Return to Your Dashboard
-            </Button>
-          </Link>
-          <Link to="/">
-            <Button variant="ghost" fullWidth className="gap-2">
-              <ArrowLeft size={16} /> Go to Storefront
+              <Home size={16} /> Return to Your Storefront
             </Button>
           </Link>
         </div>

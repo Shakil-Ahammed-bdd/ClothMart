@@ -73,6 +73,11 @@ export const getWholesaleCustomers = async (params = {}) => {
   return response.data;
 };
 
+export const revokeWholesaleAccess = async (id, reason) => {
+  const response = await api.patch(`/admin/wholesale-customers/${id}/revoke`, { reason });
+  return response.data;
+};
+
 export const getWholesaleApplications = async (params = {}) => {
   const response = await api.get('/admin/wholesale-applications', { params });
   return response.data;
@@ -117,6 +122,11 @@ export const getAdminOrderById = async (id) => {
 
 export const updateOrderStatus = async (id, status, notes = '') => {
   const response = await api.patch(`/admin/orders/${id}/status`, { status, notes });
+  return response.data;
+};
+
+export const updateOrderDelivery = async (id, data) => {
+  const response = await api.patch(`/admin/orders/${id}/delivery`, data);
   return response.data;
 };
 
