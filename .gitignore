@@ -1,0 +1,32 @@
+# ── Node / npm ────────────────────────────────────────────────
+node_modules/
+npm-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# ── Environment variables (NEVER commit real .env files) ──────
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# ── Build output ──────────────────────────────────────────────
+dist/
+build/
+.vite/
+
+# ── OS / editor artefacts ─────────────────────────────────────
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# ── Logs ──────────────────────────────────────────────────────
+logs/
+*.log
+
+# ── Local uploads (use Cloudinary in production) ──────────────
+backend/uploads/

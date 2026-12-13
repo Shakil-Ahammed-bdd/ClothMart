@@ -1,0 +1,147 @@
+// frontend/src/features/retail/components/RetailProductCard.jsx
+// Minimalist YUSHA-inspired retail product card matching the reference listing design.
+// Clicking the card/image/title navigates to /shop/retail/:slug; includes quick-add bag & wishlist.
+
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ShoppingBag, Heart, Check } from 'lucide-react';
+import { formatPrice } from '../../../utils/formatters.js';
+import { useCart } from '../../../context/CartContext.jsx';
+import { useWishlist } from '../../../context/WishlistContext.jsx';
+
+export default function RetailProductCard({ product }) {
+  const navigate = useNavigate();
+  const { addItem } = useCart();
+  const { isWishlisted, toggleWishlist } = useWishlist();
+  const wishlisted = isWishlisted(product.id);
+
+  const primaryImg =
+    product.images?.find((img) => img.isPrimary)?.url ||
+    product.images?.[0]?.url ||
+    'https://images.unsplash.com/photo-1523381210434-271e8be1f52b?w=600&auto=format&fit=crop&q=80';
+
+  const variants = product.variants || [];
+  const defaultVariant = variants.find((v) => Number(v.stock) > 0) || variants[0];
+  const isOutOfStock = !defaultVariant || Number(defaultVariant.stock) <= 0;
+
+  const [addedNotice, setAddedNotice] = useState(false);
+  const [cartError, setCartError] = useState('');
+
+  const handleQuickAdd = async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setCartError('');
+
+    if (isOutOfStock || !defaultVariant) {
+      navigate(`/shop/retail/${product.slug}`);
+      return;
+    }
+
+    try {
+      await addItem({
+        productId: product.id,
+        variantId: defaultVariant.id,
+        name: product.name,
+        slug: product.slug,
+        size: defaultVariant.size,
+        color: defaultVariant.color,
+        price: product.retailPrice,
+        quantity: 1,
+        stock: defaultVariant.stock,
+        imageUrl: primaryImg,
+      });
+      setAddedNotice(true);
+      setTimeout(() => setAddedNotice(false), 1800);
+    } catch (err) {
+      setCartError(err.response?.data?.message || err.message || 'Could not add to cart');
+      setTimeout(() => setCartError(''), 2500);
+    }
+  };
+
+  const hasDiscount =
+    Number(product.retailDiscountPct) > 0 &&
+    Number(product.basePrice) > Number(product.retailPrice);
+
+  return (
+    <div className="group flex flex-col">
+      {/* Product Image Area */}
+      <Link
+        to={`/shop/retail/${product.slug}`}
+        className="relative block aspect-[3/4] w-full overflow-hidden rounded-lg bg-gray-50 border border-gray-100"
+      >
+        <img
+          src={primaryImg}
+          alt={product.name}
+          className="h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
+          loading="lazy"
+        />
+
+        {/* Top-right Wishlist Heart */}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            toggleWishlist(product.id);
+          }}
+          aria-label={wishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
+          className={`absolute top-2.5 right-2.5 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/90 shadow-sm transition hover:scale-105 ${
+            wishlisted ? 'text-primary-600' : 'text-primary-500 hover:text-primary-700'
+          }`}
+        >
+          <Heart size={16} className={wishlisted ? 'fill-primary-600' : ''} />
+        </button>
+
+        {/* Bottom-left Quick Add Shopping Bag */}
+        <button
+          type="button"
+          onClick={handleQuickAdd}
+          title={isOutOfStock ? 'View product details' : 'Quick add to cart'}
+          aria-label={isOutOfStock ? 'View product details' : 'Quick add to cart'}
+          className={`absolute bottom-2.5 left-2.5 z-10 flex h-8 w-8 items-center justify-center rounded-full shadow-sm transition hover:scale-105 ${
+            addedNotice
+              ? 'bg-emerald-600 text-white'
+              : 'bg-white/95 text-primary-600 hover:bg-primary-600 hover:text-white'
+          }`}
+        >
+          {addedNotice ? <Check size={15} /> : <ShoppingBag size={15} />}
+        </button>
+
+        {/* Subtle bottom-right status pill only when Out of Stock or on Sale */}
+        {isOutOfStock ? (
+          <span className="absolute bottom-2.5 right-2.5 rounded bg-gray-900/85 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+            Sold Out
+          </span>
+        ) : hasDiscount ? (
+          <span className="absolute bottom-2.5 right-2.5 rounded bg-primary-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+            -{Math.round(Number(product.retailDiscountPct))}%
+          </span>
+        ) : null}
+      </Link>
+
+      {/* Product Title & Price */}
+      <Link to={`/shop/retail/${product.slug}`} className="mt-2.5 block px-0.5">
+        <h3
+          className="truncate text-xs sm:text-[13px] font-medium uppercase tracking-tight text-gray-800 group-hover:text-primary-600 transition-colors"
+          title={product.name}
+        >
+          {product.name}
+        </h3>
+        <div className="mt-1 flex items-baseline gap-2">
+          <span className="text-sm font-bold text-primary-600">
+            {formatPrice(product.retailPrice)}
+          </span>
+          {hasDiscount && (
+            <span className="text-xs text-gray-400 line-through">
+              {formatPrice(product.basePrice)}
+            </span>
+          )}
+        </div>
+      </Link>
+
+      {cartError && (
+        <p className="mt-1 px-0.5 text-[11px] font-medium text-red-600 truncate">{cartError}</p>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,29 @@
+// backend/src/server.js
+// Entry point – loads env, starts the Express HTTP server
+
+import 'dotenv/config';
+import app from './app.js';
+import { releaseExpiredReservations } from './services/reservation.service.js';
+
+const PORT = process.env.PORT || 5000;
+
+// Clean up any reservations that expired while the server was offline
+releaseExpiredReservations().catch(() => {});
+const cleanupTimer = setInterval(() => {
+  releaseExpiredReservations().catch(() => {});
+}, 60 * 1000);
+if (typeof cleanupTimer.unref === 'function') cleanupTimer.unref();
+
+const server = app.listen(PORT, () => {
+  console.log('\n╔══════════════════════════════════════════╗');
+  console.log('║          ClothMart API Server            ║');
+  console.log('╠══════════════════════════════════════════╣');
+  console.log(`║  🚀 Running on  : http://localhost:${PORT}  ║`);
+  console.log(`║  🌍 Environment : ${(process.env.NODE_ENV || 'development').padEnd(20)}║`);
+  console.log('║  Press Ctrl+C to stop                    ║');
+  console.log('╚══════════════════════════════════════════╝\n');
+});
+
+// Graceful shutdown
+process.on('SIGTERM', () => { server.close(() => process.exit(0)); });
+process.on('SIGINT',  () => { server.close(() => process.exit(0)); });

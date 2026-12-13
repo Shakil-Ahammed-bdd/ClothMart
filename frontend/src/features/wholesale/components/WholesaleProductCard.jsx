@@ -1,0 +1,169 @@
+// frontend/src/features/wholesale/components/WholesaleProductCard.jsx
+// YUSHA-inspired minimalist wholesale product card matching RetailProductCard's design language
+// while preserving wholesale unit pricing, wholesale discounts, MOQ badge, and bulk quick-add.
+
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ShoppingBag, Heart, Check } from 'lucide-react';
+import { formatPrice } from '../../../utils/formatters.js';
+import { useCart } from '../../../context/CartContext.jsx';
+import { useWishlist } from '../../../context/WishlistContext.jsx';
+
+const FALLBACK_IMG =
+  'https://images.unsplash.com/photo-1523381210434-271e8be1f52b?w=600&auto=format&fit=crop&q=80';
+
+export default function WholesaleProductCard({ product }) {
+  const navigate = useNavigate();
+  const { addWholesaleItem } = useCart();
+  const { isWishlisted, toggleWishlist } = useWishlist();
+  const wishlisted = isWishlisted(product.id);
+
+  const primaryImg =
+    product.images?.find((img) => img.isPrimary)?.url ||
+    product.images?.[0]?.url ||
+    FALLBACK_IMG;
+
+  const moq = parseInt(product.moq, 10) || 1;
+  const variants = product.variants || [];
+  const eligibleVariant =
+    variants.find((v) => Number(v.stock) >= moq) ||
+    variants.find((v) => Number(v.stock) > 0) ||
+    variants[0];
+  const currentStock = eligibleVariant ? Number(eligibleVariant.stock) : 0;
+  const isOutOfStock = !eligibleVariant || currentStock < moq;
+
+  const [addedNotice, setAddedNotice] = useState(false);
+  const [cartError, setCartError] = useState('');
+
+  const hasDiscount =
+    Number(product.wholesaleDiscountPct) > 0 &&
+    Number(product.basePrice) > Number(product.wholesalePrice);
+
+  const handleQuickAdd = async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setCartError('');
+
+    if (isOutOfStock || !eligibleVariant) {
+      navigate(`/shop/wholesale/${product.slug}`);
+      return;
+    }
+
+    try {
+      await addWholesaleItem({
+        productId: product.id,
+        variantId: eligibleVariant.id,
+        name: product.name,
+        slug: product.slug,
+        size: eligibleVariant.size,
+        color: eligibleVariant.color,
+        price: product.wholesalePrice,
+        wholesalePrice: product.wholesalePrice,
+        retailPrice: product.retailPrice,
+        moq,
+        quantity: moq,
+        stock: eligibleVariant.stock,
+        imageUrl: primaryImg,
+      });
+      setAddedNotice(true);
+      setTimeout(() => setAddedNotice(false), 1800);
+    } catch (err) {
+      setCartError(err.response?.data?.message || err.message || 'Could not add wholesale lot.');
+      setTimeout(() => setCartError(''), 2500);
+    }
+  };
+
+  return (
+    <div className="group flex flex-col">
+      {/* Product Image Area */}
+      <Link
+        to={`/shop/wholesale/${product.slug}`}
+        className="relative block aspect-[3/4] w-full overflow-hidden rounded-lg bg-gray-50 border border-gray-100"
+      >
+        <img
+          src={primaryImg}
+          alt={product.name}
+          className="h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
+          loading="lazy"
+        />
+
+        {/* Top-left MOQ Pill */}
+        <span className="absolute top-2.5 left-2.5 z-10 rounded bg-gray-900/85 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm">
+          MOQ: {moq}
+        </span>
+
+        {/* Top-right Wishlist Heart */}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            toggleWishlist(product.id);
+          }}
+          aria-label={wishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
+          className={`absolute top-2.5 right-2.5 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/90 shadow-sm transition hover:scale-105 ${
+            wishlisted ? 'text-primary-600' : 'text-primary-500 hover:text-primary-700'
+          }`}
+        >
+          <Heart size={16} className={wishlisted ? 'fill-primary-600' : ''} />
+        </button>
+
+        {/* Bottom-left Quick Add MOQ Lot */}
+        <button
+          type="button"
+          onClick={handleQuickAdd}
+          title={isOutOfStock ? 'View lot details' : `Quick add ${moq} units (MOQ) to cart`}
+          aria-label={isOutOfStock ? 'View lot details' : `Quick add ${moq} units to cart`}
+          className={`absolute bottom-2.5 left-2.5 z-10 flex h-8 w-8 items-center justify-center rounded-full shadow-sm transition hover:scale-105 ${
+            addedNotice
+              ? 'bg-emerald-600 text-white'
+              : 'bg-white/95 text-primary-600 hover:bg-primary-600 hover:text-white'
+          }`}
+        >
+          {addedNotice ? <Check size={15} /> : <ShoppingBag size={15} />}
+        </button>
+
+        {/* Bottom-right Status / Discount Pill */}
+        {isOutOfStock ? (
+          <span className="absolute bottom-2.5 right-2.5 rounded bg-red-600/90 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+            Stock &lt; MOQ
+          </span>
+        ) : hasDiscount ? (
+          <span className="absolute bottom-2.5 right-2.5 rounded bg-primary-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+            -{Math.round(Number(product.wholesaleDiscountPct))}%
+          </span>
+        ) : null}
+      </Link>
+
+      {/* Product Title, Wholesale Price & MOQ */}
+      <Link to={`/shop/wholesale/${product.slug}`} className="mt-2.5 block px-0.5">
+        <h3
+          className="truncate text-xs sm:text-[13px] font-medium uppercase tracking-tight text-gray-800 group-hover:text-primary-600 transition-colors"
+          title={product.name}
+        >
+          {product.name}
+        </h3>
+        <div className="mt-1 flex items-baseline gap-1.5 flex-wrap">
+          <span className="text-sm font-bold text-primary-600">
+            {formatPrice(product.wholesalePrice)}
+          </span>
+          <span className="text-[11px] font-medium text-gray-500">/ unit</span>
+          {hasDiscount && (
+            <span className="text-xs text-gray-400 line-through">
+              {formatPrice(product.basePrice)}
+            </span>
+          )}
+        </div>
+        <p className="mt-0.5 text-[11px] text-gray-500 truncate">
+          {isOutOfStock
+            ? `Min ${moq} units • Check variants`
+            : `${currentStock} units ready • Min ${moq}`}
+        </p>
+      </Link>
+
+      {cartError && (
+        <p className="mt-1 px-0.5 text-[11px] font-medium text-red-600 truncate">{cartError}</p>
+      )}
+    </div>
+  );
+}

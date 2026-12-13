@@ -1,0 +1,10 @@
+{
+  "name": "clothmart",
+  "version": "1.0.0",
+  "description": "ClothMart - Retail and Wholesale Clothing Marketplace",
+  "scripts": {
+    "dev:backend": "cd backend && npm run dev",
+    "dev:frontend": "cd frontend && npm run dev",
+    "test:backend": "cd backend && node tests/run-all-tests.js"
+  }
+}
