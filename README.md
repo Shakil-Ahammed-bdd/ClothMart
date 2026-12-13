@@ -9,6 +9,10 @@
 
 ClothMart is a full-stack clothing marketplace that unifies retail and wholesale purchasing in one platform, targeted at the Bangladesh market.
 
+### Entity Relationship Diagram
+
+![ClothMart Entity Relationship Diagram](./ClothMart_ERD.jpg)
+
 ### Problem Statement
 Small and medium clothing businesses in Bangladesh lack a unified digital platform that serves both individual retail buyers and wholesale buyers (traders, resellers) with appropriate pricing, quantity rules, and approval workflows.
 

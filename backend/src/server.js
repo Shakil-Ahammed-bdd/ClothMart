@@ -4,17 +4,24 @@
 import 'dotenv/config';
 import app from './app.js';
 import { releaseExpiredReservations } from './services/reservation.service.js';
+import { initializeAdmin } from './scripts/initAdmin.js';
 
 const PORT = process.env.PORT || 5000;
 
-// Clean up any reservations that expired while the server was offline
-releaseExpiredReservations().catch(() => {});
-const cleanupTimer = setInterval(() => {
-  releaseExpiredReservations().catch(() => {});
-}, 60 * 1000);
-if (typeof cleanupTimer.unref === 'function') cleanupTimer.unref();
+async function startServer() {
+  const adminResult = await initializeAdmin();
+  if (adminResult.status === 'CONFLICT' || adminResult.status === 'DB_ERROR') {
+    throw new Error(adminResult.message);
+  }
 
-const server = app.listen(PORT, () => {
+  // Clean up any reservations that expired while the server was offline
+  releaseExpiredReservations().catch(() => {});
+  const cleanupTimer = setInterval(() => {
+    releaseExpiredReservations().catch(() => {});
+  }, 60 * 1000);
+  if (typeof cleanupTimer.unref === 'function') cleanupTimer.unref();
+
+  const server = app.listen(PORT, () => {
   console.log('\n╔══════════════════════════════════════════╗');
   console.log('║          ClothMart API Server            ║');
   console.log('╠══════════════════════════════════════════╣');
@@ -22,8 +29,14 @@ const server = app.listen(PORT, () => {
   console.log(`║  🌍 Environment : ${(process.env.NODE_ENV || 'development').padEnd(20)}║`);
   console.log('║  Press Ctrl+C to stop                    ║');
   console.log('╚══════════════════════════════════════════╝\n');
-});
+  });
 
-// Graceful shutdown
-process.on('SIGTERM', () => { server.close(() => process.exit(0)); });
-process.on('SIGINT',  () => { server.close(() => process.exit(0)); });
+  // Graceful shutdown
+  process.on('SIGTERM', () => { server.close(() => process.exit(0)); });
+  process.on('SIGINT',  () => { server.close(() => process.exit(0)); });
+}
+
+startServer().catch((error) => {
+  console.error('Failed to start ClothMart API:', error.message);
+  process.exit(1);
+});

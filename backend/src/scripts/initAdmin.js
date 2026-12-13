@@ -13,13 +13,19 @@ import 'dotenv/config';
 import bcrypt from 'bcryptjs';
 import prisma from '../config/prismaClient.js';
 
-const ADMIN_NAME = 'Admin';
-const ADMIN_EMAIL = 'admin@gmail.com';
-const ADMIN_PASSWORD = 'Admin123';
 const SALT_ROUNDS = 12;
 
 export async function initializeAdmin() {
   console.log('🔒 ClothMart Initial Admin Account Initialization\n');
+
+  const ADMIN_NAME = process.env.ADMIN_NAME?.trim();
+  const ADMIN_EMAIL = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
+
+  if (!ADMIN_NAME || !ADMIN_EMAIL || !ADMIN_PASSWORD) {
+    console.log('ℹ️ Admin bootstrap skipped: set ADMIN_NAME, ADMIN_EMAIL, and ADMIN_PASSWORD to enable it.');
+    return { status: 'SKIPPED', message: 'Admin bootstrap environment variables are missing.' };
+  }
 
   try {
     // 1. Check if an account with this email already exists
@@ -102,17 +108,20 @@ export async function initializeAdmin() {
       status: 'DB_ERROR',
       message: error.message,
     };
-  } finally {
-    await prisma.$disconnect();
   }
 }
 
 // Run directly if invoked via CLI
 if (process.argv[1]?.endsWith('initAdmin.js')) {
-  initializeAdmin().then((res) => {
+  initializeAdmin().then(async (res) => {
+    await prisma.$disconnect();
     if (res.status === 'CONFLICT' || res.status === 'DB_ERROR') {
       process.exit(1);
     }
     process.exit(0);
+  }).catch(async (error) => {
+    console.error('Failed to initialize admin account:', error);
+    await prisma.$disconnect();
+    process.exit(1);
   });
 }
