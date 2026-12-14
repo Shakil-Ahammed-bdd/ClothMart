@@ -257,3 +257,34 @@ export const changeAdminPassword = async (data) => {
   const response = await api.put('/auth/change-password', data);
   return response.data;
 };
+
+// ── 10. Courier Integration & Shipments ───────────────────────
+export const getCourierSettings = async () => {
+  const response = await api.get('/admin/courier/settings');
+  return response.data;
+};
+
+export const updateCourierSettings = async (provider, payload) => {
+  const response = await api.put(`/admin/courier/settings/${provider}`, payload);
+  return response.data;
+};
+
+export const testCourierConnection = async (provider) => {
+  const response = await api.post(`/admin/courier/settings/${provider}/test`);
+  return response.data;
+};
+
+export const getOrderShipments = async (orderId) => {
+  const response = await api.get(`/admin/orders/${orderId}/shipments`);
+  return response.data;
+};
+
+export const createOrderShipment = async (orderId, payload) => {
+  const response = await api.post(`/admin/orders/${orderId}/shipments`, payload);
+  return response.data;
+};
+
+export const syncShipmentStatus = async (shipmentId) => {
+  const response = await api.post(`/admin/shipments/${shipmentId}/sync`);
+  return response.data;
+};

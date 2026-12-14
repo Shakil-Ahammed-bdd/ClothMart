@@ -16,6 +16,7 @@ import {
 import { getMyOrders, getMyOrderById } from '../../../services/orderService.js';
 import Button from '../../../components/common/Button.jsx';
 import Modal from '../../../components/common/Modal.jsx';
+import ShipmentTrackingCard from '../../../components/common/ShipmentTrackingCard.jsx';
 
 export default function CustomerOrdersPage() {
   const [orders, setOrders] = useState([]);
@@ -291,6 +292,9 @@ export default function CustomerOrdersPage() {
                   <div className="text-sm font-bold text-gray-900 mt-1">{selectedOrder.orderType} Order</div>
                 </div>
               </div>
+
+              {/* Courier Shipment Progress & Tracking Link */}
+              <ShipmentTrackingCard order={selectedOrder} />
 
               {/* Status History Timeline */}
               <div>

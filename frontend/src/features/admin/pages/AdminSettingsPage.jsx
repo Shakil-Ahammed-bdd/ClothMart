@@ -20,6 +20,7 @@ import Button from '../../../components/common/Button.jsx';
 import Input from '../../../components/common/Input.jsx';
 import Alert from '../../../components/common/Alert.jsx';
 import Loader from '../../../components/common/Loader.jsx';
+import CourierSettingsSection from '../components/CourierSettingsSection.jsx';
 
 export default function AdminSettingsPage() {
   const { user } = useAuth();
@@ -232,7 +233,10 @@ export default function AdminSettingsPage() {
         </form>
       </div>
 
-      {/* 2. Admin Profile Form */}
+      {/* 2. Courier Integration (Steadfast & Pathao) */}
+      <CourierSettingsSection onFeedback={setFeedback} />
+
+      {/* 3. Admin Profile Form */}
       <div className="card p-6 bg-white border border-gray-100 shadow-sm rounded-3xl space-y-4">
         <div className="flex items-center gap-2 pb-3 border-b border-gray-100">
           <User className="text-purple-600" size={18} />

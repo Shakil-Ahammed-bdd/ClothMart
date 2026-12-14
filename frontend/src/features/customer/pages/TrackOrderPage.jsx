@@ -7,6 +7,7 @@ import { getMyOrders, getMyOrderById } from '../../../services/orderService.js';
 import * as storefrontService from '../../../services/storefrontService.js';
 import { formatPrice } from '../../../utils/formatters.js';
 import Button from '../../../components/common/Button.jsx';
+import ShipmentTrackingCard from '../../../components/common/ShipmentTrackingCard.jsx';
 
 const DELIVERY_STEPS = ['PENDING', 'PACKED', 'DISPATCHED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY', 'DELIVERED'];
 
@@ -180,16 +181,7 @@ export default function TrackOrderPage() {
               </div>
             )}
 
-            {(trackedOrder.trackingNumber || trackedOrder.deliveryPartner) && (
-              <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900 flex flex-wrap gap-6">
-                {trackedOrder.deliveryPartner && (
-                  <span><strong>Courier:</strong> {trackedOrder.deliveryPartner}</span>
-                )}
-                {trackedOrder.trackingNumber && (
-                  <span><strong>Tracking #:</strong> {trackedOrder.trackingNumber}</span>
-                )}
-              </div>
-            )}
+            <ShipmentTrackingCard order={trackedOrder} />
 
             {trackedOrder.statusHistory?.length > 0 && (
               <div>

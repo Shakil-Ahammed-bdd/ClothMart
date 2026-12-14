@@ -109,6 +109,25 @@ export const trackOrder = async (req, res, next) => {
         user: { select: { email: true, phone: true } },
         statusHistory: { orderBy: { createdAt: 'asc' } },
         items: { select: { id: true, productName: true, variantSize: true, variantColor: true, quantity: true } },
+        shipments: {
+          where: { isActive: true },
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+          select: {
+            provider: true,
+            consignmentId: true,
+            trackingCode: true,
+            trackingUrl: true,
+            status: true,
+            providerStatus: true,
+            bookedAt: true,
+            lastSyncedAt: true,
+            statusHistory: {
+              orderBy: { createdAt: 'desc' },
+              select: { id: true, status: true, providerStatus: true, message: true, createdAt: true },
+            },
+          },
+        },
       },
     });
 
@@ -138,6 +157,7 @@ export const trackOrder = async (req, res, next) => {
       totalAmount: order.totalAmount,
       items: order.items,
       statusHistory: order.statusHistory,
+      activeShipment: order.shipments?.[0] || null,
     }, 'Order tracking retrieved');
   } catch (err) {
     next(err);

@@ -23,6 +23,7 @@ import Badge from '../../../components/common/Badge.jsx';
 import Alert from '../../../components/common/Alert.jsx';
 import Loader from '../../../components/common/Loader.jsx';
 import Modal from '../../../components/common/Modal.jsx';
+import CourierShipmentPanel from '../components/CourierShipmentPanel.jsx';
 
 // Valid lifecycle transitions allowed by business rules
 const ALLOWED_TRANSITIONS = {
@@ -616,6 +617,17 @@ export default function OrdersPage() {
                 </Button>
               </div>
             </form>
+
+            {/* Courier API Shipment Booking & Live Tracking */}
+            <CourierShipmentPanel
+              order={selectedOrder}
+              onOrderUpdated={async () => {
+                const refreshed = await getAdminOrderById(selectedOrder.id);
+                setSelectedOrder(refreshed.data);
+                syncModalDeliveryForm(refreshed.data);
+                fetchOrders(pagination.page);
+              }}
+            />
 
             {/* Purchased Items (Stored Price Snapshots) */}
             <div>

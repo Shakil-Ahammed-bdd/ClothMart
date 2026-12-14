@@ -21,6 +21,7 @@ import wishlistRoutes     from './routes/wishlist.routes.js';
 import returnRoutes       from './routes/return.routes.js';
 import supportRoutes      from './routes/support.routes.js';
 import storefrontRoutes   from './routes/storefront.routes.js';
+import courierRoutes      from './routes/courier.routes.js';
 
 const app = express();
 
@@ -55,7 +56,14 @@ app.use(
 );
 
 // ── Body Parsers ──────────────────────────────────────────────
-app.use(express.json({ limit: '10mb' }));
+app.use(
+  express.json({
+    limit: '10mb',
+    verify: (req, _res, buf) => {
+      req.rawBody = buf.toString('utf8');
+    },
+  })
+);
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // ── HTTP Logger (dev only) ────────────────────────────────────
@@ -92,6 +100,7 @@ app.use('/api/wishlist',      wishlistRoutes);
 app.use('/api/returns',       returnRoutes);
 app.use('/api/support',       supportRoutes);
 app.use('/api/storefront',    storefrontRoutes);
+app.use('/api/courier',       courierRoutes);
 
 // ── 404 & Global Error Handler ────────────────────────────────
 app.use(notFound);

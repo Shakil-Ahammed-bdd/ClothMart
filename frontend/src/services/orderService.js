@@ -46,3 +46,11 @@ export const getMyOrderById = async (id) => {
   const response = await api.get(`/orders/my-orders/${id}`);
   return response.data;
 };
+
+/**
+ * Fetch normalized courier tracking for an authenticated Retail or Wholesale order
+ */
+export const getOrderTracking = async (id) => {
+  const response = await api.get(`/orders/${id}/tracking`);
+  return response.data;
+};

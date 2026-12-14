@@ -3,6 +3,7 @@
 
 import { Router } from 'express';
 import * as adminCtrl from '../controllers/admin.controller.js';
+import * as courierCtrl from '../controllers/courier.controller.js';
 import { protect } from '../middlewares/authMiddleware.js';
 import { adminOnly } from '../middlewares/adminMiddleware.js';
 import {
@@ -69,6 +70,9 @@ router.get('/orders', adminCtrl.getOrders);
 router.get('/orders/:id', adminCtrl.getOrderById);
 router.patch('/orders/:id/status', adminCtrl.updateOrderStatus);
 router.patch('/orders/:id/delivery', adminCtrl.updateDeliveryStatus);
+router.get('/orders/:id/shipments', courierCtrl.getOrderShipments);
+router.post('/orders/:id/shipments', courierCtrl.createOrderShipment);
+router.post('/shipments/:shipmentId/sync', courierCtrl.syncShipmentStatus);
 
 // ── 8. Inventory Management ───────────────────────────────────
 router.get('/inventory', adminCtrl.getInventory);
@@ -82,6 +86,9 @@ router.get('/analytics/export/:reportType', adminCtrl.exportReportCSV);
 // ── 10. Store Settings & Portal Banners ─────────────────────────
 router.get('/settings', adminCtrl.getSettings);
 router.put('/settings', adminCtrl.updateSettings);
+router.get('/courier/settings', courierCtrl.getCourierSettings);
+router.put('/courier/settings/:provider', courierCtrl.updateCourierSettings);
+router.post('/courier/settings/:provider/test', courierCtrl.testCourierConnection);
 router.get('/banners', adminCtrl.getBanners);
 router.post('/banners', adminCtrl.createBanner);
 router.patch('/banners/reorder', adminCtrl.reorderBanners);

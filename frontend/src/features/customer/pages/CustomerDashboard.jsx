@@ -1497,7 +1497,23 @@ export default function CustomerDashboard() {
               {selectedOrder.trackingNumber && (
                 <div className="flex justify-between">
                   <span className="text-gray-500">Tracking Number:</span>
-                  <span className="font-mono font-bold">{selectedOrder.trackingNumber}</span>
+                  <span className="font-mono font-bold">
+                    {selectedOrder.trackingNumber}
+                    {selectedOrder.deliveryPartner ? ` (${selectedOrder.deliveryPartner})` : ''}
+                  </span>
+                </div>
+              )}
+              {selectedOrder.shipments?.find((s) => s.isActive)?.trackingUrl && (
+                <div className="flex justify-between">
+                  <span className="text-gray-500">Courier Tracking:</span>
+                  <a
+                    href={selectedOrder.shipments.find((s) => s.isActive).trackingUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-bold text-primary-600 hover:underline"
+                  >
+                    Open Tracking Link →
+                  </a>
                 </div>
               )}
               <div className="flex justify-between">

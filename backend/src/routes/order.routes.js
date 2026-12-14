@@ -3,6 +3,7 @@
 
 import { Router } from 'express';
 import * as orderCtrl from '../controllers/order.controller.js';
+import * as courierCtrl from '../controllers/courier.controller.js';
 import { protect } from '../middlewares/authMiddleware.js';
 
 const router = Router();
@@ -19,6 +20,7 @@ router.post('/validate-coupon', orderCtrl.validateCoupon);
 router.post('/', orderCtrl.createOrder);
 router.get('/my-orders', orderCtrl.getMyOrders);
 router.get('/my-orders/:id', orderCtrl.getMyOrderById);
+router.get('/:id/tracking', courierCtrl.getCustomerOrderTracking);
 router.get('/:id', orderCtrl.getMyOrderById);
 
 export default router;
