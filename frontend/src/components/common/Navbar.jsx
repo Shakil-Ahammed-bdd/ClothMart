@@ -27,6 +27,7 @@ import { getStorefrontConfig } from '../../services/storefrontService.js';
 import * as retailService from '../../features/retail/services/retailService.js';
 import NotificationDropdown from './NotificationDropdown.jsx';
 import LiveSearchBar from './LiveSearchBar.jsx';
+import ClothMartLogo from './ClothMartLogo.jsx';
 
 const PRIMARY_NAV_ITEMS = [
   { label: 'Winter', slugs: ['winter-collection', 'sweaters-jackets'] },
@@ -181,15 +182,15 @@ export default function Navbar() {
       )}
 
       {/* Main Single-Row Horizontal Navigation */}
-      <div className="container-page h-16 flex items-center justify-between gap-4">
+      <div className="container-page h-16 sm:h-[70px] flex items-center justify-between gap-4">
         {/* LEFT: Brand Logo */}
-        <Link to={homeRoute} className="flex items-center gap-2.5 shrink-0 group">
-          <div className="w-9 h-9 bg-primary-600 rounded-xl flex items-center justify-center text-white shadow-sm group-hover:bg-primary-700 transition">
-            <ShoppingBag size={19} strokeWidth={2} />
-          </div>
-          <span className="text-xl font-black text-gray-900 tracking-tight">
-            Cloth<span className="text-primary-600">Mart</span>
-          </span>
+        <Link to={homeRoute} className="flex items-center shrink-0 group">
+          <ClothMartLogo
+            variant="horizontal"
+            size="md"
+            tone="light"
+            subtitle={isWholesaleContext ? 'Wholesale Portal' : ''}
+          />
         </Link>
 
         {/* CENTER: Centered Product Categories (Desktop & Tablet) */}

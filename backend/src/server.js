@@ -5,6 +5,7 @@ import 'dotenv/config';
 import app from './app.js';
 import { releaseExpiredReservations } from './services/reservation.service.js';
 import { initializeAdmin } from './scripts/initAdmin.js';
+import { verifySmtpConnection } from './services/email/email.service.js';
 
 const PORT = process.env.PORT || 5000;
 
@@ -16,6 +17,8 @@ async function startServer() {
 
   // Clean up any reservations that expired while the server was offline
   releaseExpiredReservations().catch(() => {});
+  // Non-blocking SMTP startup diagnostic (logs success or failure without exposing secrets)
+  verifySmtpConnection().catch(() => {});
   const cleanupTimer = setInterval(() => {
     releaseExpiredReservations().catch(() => {});
   }, 60 * 1000);

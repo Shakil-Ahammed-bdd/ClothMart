@@ -1,5 +1,7 @@
 // frontend/src/components/common/Loader.jsx
-// Full-page and inline loading spinners.
+// Full-page and inline loading screens with animated Original ClothMart Logo & Wordmark.
+
+import ClothMartLogo from './ClothMartLogo.jsx';
 
 export function Spinner({ size = 24, className = '' }) {
   return (
@@ -20,12 +22,47 @@ export function Spinner({ size = 24, className = '' }) {
   );
 }
 
+function AnimatedBrandLoader({ logoSize = 'lg', compact = false, message = 'Loading…' }) {
+  return (
+    <div className="flex flex-col items-center justify-center text-center select-none">
+      <div className="relative flex items-center justify-center">
+        <span
+          className="absolute inset-0 rounded-3xl bg-gradient-to-tr from-[#EA6A1A]/25 to-[#1E4F91]/25 blur-md animate-pulse"
+          aria-hidden="true"
+        />
+        <div className="relative animate-logo-float">
+          <ClothMartLogo variant="mark" size={logoSize} />
+        </div>
+      </div>
+
+      <div className="mt-3 animate-brand-reveal">
+        <div
+          className={`font-black tracking-tight animate-pulse ${
+            compact ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl'
+          }`}
+        >
+          <span className="text-[#EA6A1A]">Cloth</span>
+          <span className="text-[#1E4F91]">Mart</span>
+        </div>
+        <div className="mt-2 flex items-center justify-center gap-1.5" aria-hidden="true">
+          <span className="w-2 h-2 rounded-full bg-[#EA6A1A] animate-bounce [animation-delay:-0.24s]" />
+          <span className="w-2 h-2 rounded-full bg-[#1E4F91] animate-bounce [animation-delay:-0.12s]" />
+          <span className="w-2 h-2 rounded-full bg-[#EA6A1A] animate-bounce" />
+        </div>
+      </div>
+
+      {message && (
+        <p className="mt-2.5 text-gray-500 text-xs sm:text-sm font-medium">{message}</p>
+      )}
+    </div>
+  );
+}
+
 // Full-page centered loader
 export function PageLoader({ message = 'Loading…' }) {
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-gray-50">
-      <Spinner size={40} />
-      <p className="text-gray-500 text-sm font-medium">{message}</p>
+    <div className="min-h-screen flex flex-col items-center justify-center px-4 bg-gradient-to-b from-white via-primary-50/40 to-accent-50/30">
+      <AnimatedBrandLoader logoSize="xl" message={message} />
     </div>
   );
 }
@@ -33,9 +70,8 @@ export function PageLoader({ message = 'Loading…' }) {
 // Inline section loader
 export default function Loader({ message = 'Loading…' }) {
   return (
-    <div className="flex flex-col items-center justify-center py-16 gap-3">
-      <Spinner size={32} />
-      <p className="text-gray-400 text-sm">{message}</p>
+    <div className="flex flex-col items-center justify-center py-16 px-4">
+      <AnimatedBrandLoader logoSize="lg" compact message={message} />
     </div>
   );
 }

@@ -19,6 +19,32 @@ export const login = (email, password) =>
   api.post('/auth/login', { email, password });
 
 /**
+ * Log in or register a Retail Customer via Google OAuth ID token.
+ * Strictly blocked for ADMIN and WHOLESALE_CUSTOMER accounts on the backend.
+ * @returns {{ user, token }}
+ */
+export const googleLogin = (idToken) =>
+  api.post('/auth/google', { idToken });
+
+/**
+ * Request or resend a 6-digit password reset OTP.
+ */
+export const requestForgotPasswordOtp = (email) =>
+  api.post('/auth/forgot-password/request', { email });
+
+/**
+ * Verify 6-digit password reset OTP and obtain single-use resetToken.
+ */
+export const verifyForgotPasswordOtp = (email, otp) =>
+  api.post('/auth/forgot-password/verify-otp', { email, otp });
+
+/**
+ * Reset password using the verified single-use resetToken.
+ */
+export const resetForgotPassword = ({ email, resetToken, newPassword }) =>
+  api.post('/auth/forgot-password/reset', { email, resetToken, newPassword });
+
+/**
  * Get the currently authenticated user's profile.
  * Requires JWT in Authorization header (set automatically by api.js interceptor).
  */

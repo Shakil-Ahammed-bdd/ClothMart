@@ -2,13 +2,15 @@
 // Unified login page for all roles (CUSTOMER, WHOLESALE_CUSTOMER, ADMIN).
 // After login, users are redirected to the correct dashboard based on role.
 
-import { useState }             from 'react';
+import { useState, useCallback } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { Eye, EyeOff, Mail, Lock, ShoppingBag } from 'lucide-react';
+import { Eye, EyeOff, Mail, Lock } from 'lucide-react';
 import { useAuth, getHomeRouteForUser } from '../../context/AuthContext.jsx';
 import * as authApi             from '../../services/authApi.js';
 import Alert                    from '../../components/common/Alert.jsx';
 import Button                   from '../../components/common/Button.jsx';
+import GoogleSignInButton       from '../../components/common/GoogleSignInButton.jsx';
+import ClothMartLogo            from '../../components/common/ClothMartLogo.jsx';
 
 export default function LoginPage() {
   const navigate     = useNavigate();
@@ -28,6 +30,43 @@ export default function LoginPage() {
   const isCheckoutRedirect =
     Boolean(location.state?.checkoutNotice) ||
     Boolean(redirectTarget && redirectTarget.includes('/checkout'));
+  const isRestrictedPortalRedirect = Boolean(
+    redirectTarget &&
+      (redirectTarget.startsWith('/admin') ||
+        redirectTarget.startsWith('/wholesale') ||
+        redirectTarget.startsWith('/shop/wholesale'))
+  );
+
+  const handleGoogleCredential = useCallback(
+    async (idToken) => {
+      try {
+        setLoading(true);
+        setError('');
+        const res = await authApi.googleLogin(idToken);
+        const { user, token } = res.data.data;
+
+        // Defense-in-depth: Google Sign-In is strictly Retail Customer only
+        if (user.role !== 'CUSTOMER') {
+          setError('Google Sign-In is only available for Retail Customer accounts.');
+          return;
+        }
+
+        login(user, token);
+        const safeRetailDest =
+          redirectTarget && !isRestrictedPortalRedirect ? redirectTarget : '/shop/retail';
+        navigate(safeRetailDest, { replace: true });
+      } catch (err) {
+        setError(
+          err.response?.data?.message ||
+            err.message ||
+            'Google sign-in failed. Please try again.'
+        );
+      } finally {
+        setLoading(false);
+      }
+    },
+    [login, navigate, redirectTarget, isRestrictedPortalRedirect]
+  );
 
   const handleChange = (e) => {
     setError('');
@@ -86,12 +125,9 @@ export default function LoginPage() {
     <div className="min-h-screen flex">
       {/* ── Left branding panel (hidden on mobile) ── */}
       <div className="hidden lg:flex lg:w-1/2 bg-gradient-to-br from-primary-600 to-primary-800 flex-col justify-between p-12">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 bg-white/20 rounded-xl flex items-center justify-center">
-            <ShoppingBag size={22} className="text-white" />
-          </div>
-          <span className="text-white text-xl font-bold">ClothMart</span>
-        </div>
+        <Link to="/" className="inline-flex items-center">
+          <ClothMartLogo variant="horizontal" size="md" tone="dark" />
+        </Link>
 
         <div>
           <h1 className="text-4xl font-bold text-white leading-tight mb-4">
@@ -125,11 +161,10 @@ export default function LoginPage() {
       <div className="flex-1 flex items-center justify-center p-6 bg-gray-50">
         <div className="w-full max-w-md">
           {/* Mobile logo */}
-          <div className="flex items-center gap-2 justify-center mb-8 lg:hidden">
-            <div className="w-9 h-9 bg-primary-600 rounded-xl flex items-center justify-center">
-              <ShoppingBag size={18} className="text-white" />
-            </div>
-            <span className="text-primary-700 text-xl font-bold">ClothMart</span>
+          <div className="flex justify-center mb-8 lg:hidden">
+            <Link to="/">
+              <ClothMartLogo variant="full" size="lg" />
+            </Link>
           </div>
 
           <div className="card p-8">
@@ -137,6 +172,14 @@ export default function LoginPage() {
               <h2 className="text-2xl font-bold text-gray-900">Welcome back</h2>
               <p className="text-gray-500 text-sm mt-1">Sign in to your account</p>
             </div>
+
+            {location.state?.passwordResetSuccess && (
+              <Alert
+                type="success"
+                message="Your password has been updated successfully. Please sign in with your new password."
+                className="mb-5"
+              />
+            )}
 
             {isCheckoutRedirect && (
               <Alert
@@ -210,6 +253,23 @@ export default function LoginPage() {
                 Sign In
               </Button>
             </form>
+
+            {!isRestrictedPortalRedirect && (
+              <div className="mt-5">
+                <div className="relative flex items-center justify-center my-4">
+                  <div className="border-t border-gray-200 w-full" />
+                  <span className="bg-white px-3 text-xs text-gray-400 uppercase tracking-wider shrink-0">
+                    Retail Customers Only
+                  </span>
+                  <div className="border-t border-gray-200 w-full" />
+                </div>
+                <GoogleSignInButton
+                  onCredential={handleGoogleCredential}
+                  onError={setError}
+                  disabled={loading}
+                />
+              </div>
+            )}
 
             <p className="text-center text-sm text-gray-500 mt-6">
               Don't have an account?{' '}

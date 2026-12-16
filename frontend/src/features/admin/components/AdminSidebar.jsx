@@ -29,6 +29,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext.jsx';
+import ClothMartLogo from '../../../components/common/ClothMartLogo.jsx';
 
 export default function AdminSidebar({ isOpen, onClose, collapsed, onToggleCollapse }) {
   const { user, logout } = useAuth();
@@ -101,20 +102,13 @@ export default function AdminSidebar({ isOpen, onClose, collapsed, onToggleColla
       >
         {/* Brand Header */}
         <div className="h-16 flex items-center justify-between px-4 border-b border-gray-800 bg-gray-950/40 shrink-0">
-          <NavLink to="/admin/dashboard" className="flex items-center gap-2.5 overflow-hidden">
-            <div className="w-8 h-8 rounded-xl bg-primary-600 text-white flex items-center justify-center font-black shadow-md shrink-0">
-              CM
-            </div>
-            {!collapsed && (
-              <div className="truncate">
-                <span className="font-black text-white tracking-tight text-lg">
-                  Cloth<span className="text-primary-400">Mart</span>
-                </span>
-                <span className="text-[10px] text-gray-400 uppercase font-bold block -mt-1 tracking-wider">
-                  Admin Suite
-                </span>
-              </div>
-            )}
+          <NavLink to="/admin/dashboard" className="flex items-center overflow-hidden">
+            <ClothMartLogo
+              variant={collapsed ? 'mark' : 'horizontal'}
+              size="sm"
+              tone="dark"
+              subtitle={collapsed ? '' : 'Admin Suite'}
+            />
           </NavLink>
 
           <button

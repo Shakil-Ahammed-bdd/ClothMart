@@ -7,27 +7,29 @@ export default {
   theme: {
     extend: {
       colors: {
-        // ClothMart brand palette
+        // ClothMart Original Logo palette: Royal Navy Blue (#1E4F91) + Vibrant Orange (#EA6A1A)
         primary: {
-          50:  '#fdf2f8',
-          100: '#fce7f3',
-          200: '#fbcfe8',
-          300: '#f9a8d4',
-          400: '#f472b6',
-          500: '#ec4899',
-          600: '#db2777',   // main brand
-          700: '#be185d',
-          800: '#9d174d',
-          900: '#831843',
+          50:  '#eff6ff',
+          100: '#dbeafe',
+          200: '#bfdbfe',
+          300: '#93c5fd',
+          400: '#60a5fa',
+          500: '#2b6cb0',
+          600: '#1e4f91', // Main ClothMart Navy Blue ("Mart")
+          700: '#173f75',
+          800: '#113059',
+          900: '#0c2240',
+          950: '#08172b',
         },
         accent: {
-          50:  '#fffbeb',
-          100: '#fef3c7',
-          200: '#fde68a',
-          300: '#fcd34d',
-          400: '#fbbf24',
-          500: '#f59e0b',   // gold accent
-          600: '#d97706',
+          50:  '#fff7ed',
+          100: '#ffedd5',
+          200: '#fed7aa',
+          300: '#fdba74',
+          400: '#fb923c',
+          500: '#ea6a1a', // Main ClothMart Orange ("Cloth")
+          600: '#d9580e',
+          700: '#b8440a',
         },
       },
       fontFamily: {
@@ -36,6 +38,8 @@ export default {
       animation: {
         'fade-in': 'fadeIn 0.3s ease-in-out',
         'slide-up': 'slideUp 0.3s ease-out',
+        'logo-float': 'logoFloat 1.8s ease-in-out infinite',
+        'brand-reveal': 'brandReveal 0.8s ease-out both',
       },
       keyframes: {
         fadeIn: {
@@ -45,6 +49,14 @@ export default {
         slideUp: {
           '0%': { transform: 'translateY(10px)', opacity: '0' },
           '100%': { transform: 'translateY(0)', opacity: '1' },
+        },
+        logoFloat: {
+          '0%, 100%': { transform: 'translateY(0px) scale(1)' },
+          '50%': { transform: 'translateY(-6px) scale(1.04)' },
+        },
+        brandReveal: {
+          '0%': { opacity: '0', transform: 'translateY(6px)', letterSpacing: '0.12em' },
+          '100%': { opacity: '1', transform: 'translateY(0)', letterSpacing: '-0.02em' },
         },
       },
     },

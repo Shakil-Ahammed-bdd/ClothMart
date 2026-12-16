@@ -4,8 +4,9 @@
 // Never contains business logic – that lives in auth.service.js.
 
 import { validationResult } from 'express-validator';
-import * as authService      from '../services/auth.service.js';
-import prisma                from '../config/prismaClient.js';
+import * as authService         from '../services/auth.service.js';
+import * as passwordResetSvc    from '../services/passwordReset.service.js';
+import prisma                   from '../config/prismaClient.js';
 import { sendSuccess, sendError } from '../utils/apiResponse.js';
 
 // ── Helpers ───────────────────────────────────────────────────
@@ -45,6 +46,58 @@ export const login = async (req, res, next) => {
     const { email, password } = req.body;
     const result = await authService.loginUser({ email, password });
     sendSuccess(res, result, 'Login successful');
+  } catch (err) { next(err); }
+};
+
+/**
+ * POST /api/auth/google
+ * Public – authenticate/register Retail Customers (CUSTOMER) via Google ID token.
+ * Blocks ADMIN and WHOLESALE_CUSTOMER accounts.
+ */
+export const googleLogin = async (req, res, next) => {
+  try {
+    if (!checkValidation(req, res)) return;
+    const { idToken } = req.body;
+    const result = await authService.googleLoginUser({ idToken });
+    sendSuccess(res, result, 'Google sign-in successful');
+  } catch (err) { next(err); }
+};
+
+/**
+ * POST /api/auth/forgot-password/request
+ * Public – request/resend 6-digit OTP for password reset (generic response on unknown email).
+ */
+export const requestForgotPasswordOtp = async (req, res, next) => {
+  try {
+    if (!checkValidation(req, res)) return;
+    const result = await passwordResetSvc.requestPasswordResetOtp({ email: req.body.email });
+    sendSuccess(res, result, result.message);
+  } catch (err) { next(err); }
+};
+
+/**
+ * POST /api/auth/forgot-password/verify-otp
+ * Public – verify 6-digit OTP and receive short-lived single-use resetToken.
+ */
+export const verifyForgotPasswordOtp = async (req, res, next) => {
+  try {
+    if (!checkValidation(req, res)) return;
+    const { email, otp } = req.body;
+    const result = await passwordResetSvc.verifyPasswordResetOtp({ email, otp });
+    sendSuccess(res, result, 'Verification code confirmed');
+  } catch (err) { next(err); }
+};
+
+/**
+ * POST /api/auth/forgot-password/reset
+ * Public – reset password using the verified single-use resetToken.
+ */
+export const resetForgotPassword = async (req, res, next) => {
+  try {
+    if (!checkValidation(req, res)) return;
+    const { email, resetToken, newPassword } = req.body;
+    await passwordResetSvc.resetPasswordWithToken({ email, resetToken, newPassword });
+    sendSuccess(res, null, 'Password updated successfully. You can now sign in with your new password.');
   } catch (err) { next(err); }
 };
 

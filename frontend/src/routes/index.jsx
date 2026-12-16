@@ -37,6 +37,9 @@ import {
 } from '../pages/public/InfoPolicyPages.jsx';
 import LoginPage from '../pages/auth/LoginPage.jsx';
 import RegisterPage from '../pages/auth/RegisterPage.jsx';
+import ForgotPasswordPage from '../pages/auth/ForgotPasswordPage.jsx';
+import VerifyOtpPage from '../pages/auth/VerifyOtpPage.jsx';
+import ResetPasswordPage from '../pages/auth/ResetPasswordPage.jsx';
 import UnauthorizedPage from '../pages/public/UnauthorizedPage.jsx';
 
 // Route Guards
@@ -243,6 +246,30 @@ export default function AppRoutes() {
         element={
           <PublicAuthRoute>
             <RegisterPage />
+          </PublicAuthRoute>
+        }
+      />
+      <Route
+        path="/forgot-password"
+        element={
+          <PublicAuthRoute>
+            <ForgotPasswordPage />
+          </PublicAuthRoute>
+        }
+      />
+      <Route
+        path="/forgot-password/verify-otp"
+        element={
+          <PublicAuthRoute>
+            <VerifyOtpPage />
+          </PublicAuthRoute>
+        }
+      />
+      <Route
+        path="/forgot-password/reset-password"
+        element={
+          <PublicAuthRoute>
+            <ResetPasswordPage />
           </PublicAuthRoute>
         }
       />

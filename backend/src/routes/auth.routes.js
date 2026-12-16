@@ -6,19 +6,40 @@ import * as authCtrl           from '../controllers/auth.controller.js';
 import { protect }             from '../middlewares/authMiddleware.js';
 import { adminOnly }           from '../middlewares/adminMiddleware.js';
 import { handleAvatarImageUpload } from '../middlewares/uploadMiddleware.js';
+import { createRateLimiter }   from '../middlewares/rateLimitMiddleware.js';
 import {
   registerValidator,
   loginValidator,
+  googleLoginValidator,
+  forgotPasswordRequestValidator,
+  verifyOtpValidator,
+  resetPasswordValidator,
   changePasswordValidator,
   updateProfileValidator,
   createAdminValidator,
 } from '../validators/auth.validator.js';
 
+const otpRequestLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: 'Too many password reset requests from this IP. Please try again later.',
+});
+
+const otpVerifyLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 25,
+  message: 'Too many OTP verification attempts. Please try again later.',
+});
+
 const router = Router();
 
 // ── Public routes (no JWT required) ──────────────────────────
-router.post('/register', registerValidator, authCtrl.register);
-router.post('/login',    loginValidator,    authCtrl.login);
+router.post('/register', registerValidator,    authCtrl.register);
+router.post('/login',    loginValidator,       authCtrl.login);
+router.post('/google',   googleLoginValidator, authCtrl.googleLogin);
+router.post('/forgot-password/request',    otpRequestLimiter, forgotPasswordRequestValidator, authCtrl.requestForgotPasswordOtp);
+router.post('/forgot-password/verify-otp', otpVerifyLimiter,  verifyOtpValidator,             authCtrl.verifyForgotPasswordOtp);
+router.post('/forgot-password/reset',      otpVerifyLimiter,  resetPasswordValidator,         authCtrl.resetForgotPassword);
 
 // ── Protected routes (JWT required) ──────────────────────────
 router.get   ('/me',              protect,                                     authCtrl.getProfile);

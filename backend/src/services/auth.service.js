@@ -2,9 +2,11 @@
 // All authentication BUSINESS LOGIC lives here.
 // Controllers are thin – they call these functions and return the result.
 
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import prisma from '../config/prismaClient.js';
+import { sendWelcomeEmail } from './email/email.service.js';
 
 const SALT_ROUNDS = 12;
 
@@ -146,6 +148,12 @@ export const registerUser = async ({ name, email, password, phone }) => {
   }
 
   const token = signToken({ id: user.id, email: user.email, role: user.role });
+
+  // Non-blocking Registration Confirmation email (notification only; never blocks login or fails registration)
+  sendWelcomeEmail({ name: user.name, email: user.email }).catch((emailErr) => {
+    console.warn(`[AuthService] Welcome email not delivered for ${user.email}: ${emailErr.message}`);
+  });
+
   return { user: sanitize(user), token };
 };
 
@@ -188,10 +196,20 @@ export const loginUser = async ({ email, password }) => {
   if (!user.isActive)
     throw httpError('Your account has been deactivated. Please contact support.', 403);
 
+  if (!user.password) {
+    throw httpError('This account uses Google Sign-In. Please continue with Google.', 401);
+  }
+
   const isMatch = await bcrypt.compare(password, user.password);
   if (!isMatch) throw httpError('Invalid email or password', 401);
 
   const token = signToken({ id: user.id, email: user.email, role: user.role });
+
+  // Non-blocking Registration Confirmation email (notification only; never blocks login or fails registration)
+  sendWelcomeEmail({ name: user.name, email: user.email }).catch((emailErr) => {
+    console.warn(`[AuthService] Welcome email not delivered for ${user.email}: ${emailErr.message}`);
+  });
+
   return { user: sanitize(user), token };
 };
 
@@ -304,6 +322,9 @@ export const deleteOwnAccount = async (userId, password) => {
   if (user.role === 'ADMIN') {
     throw httpError('Administrator accounts cannot be self-deleted', 403);
   }
+  if (!user.password) {
+    throw httpError('Google-authenticated accounts must contact support or set a password first.', 400);
+  }
 
   const isMatch = await bcrypt.compare(password, user.password);
   if (!isMatch) throw httpError('Incorrect password', 401);
@@ -347,6 +368,9 @@ export const changePassword = async (userId, { currentPassword, newPassword }) =
   }
 
   if (!user) throw httpError('User not found', 404);
+  if (!user.password) {
+    throw httpError('Google Sign-In accounts do not have a local password to change.', 400);
+  }
 
   const isMatch = await bcrypt.compare(currentPassword, user.password);
   if (!isMatch) throw httpError('Current password is incorrect', 401);
@@ -421,4 +445,177 @@ export const createAdmin = async ({ name, email, password, createdById }) => {
   }
 
   return sanitize(admin);
+};
+
+// ── Google OAuth Verification & Retail-Only Login ───────────────
+
+const GOOGLE_CERTS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
+let cachedGoogleCerts = { keys: [], expiresAt: 0 };
+
+async function fetchGoogleJwks(forceRefresh = false) {
+  if (!forceRefresh && cachedGoogleCerts.keys.length > 0 && cachedGoogleCerts.expiresAt > Date.now()) {
+    return cachedGoogleCerts.keys;
+  }
+
+  const res = await fetch(GOOGLE_CERTS_URL, { signal: AbortSignal.timeout(10000) });
+  if (!res.ok) {
+    throw httpError('Unable to fetch Google public signing keys for token verification.', 502);
+  }
+  const data = await res.json();
+  const cacheControl = res.headers.get('cache-control') || '';
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+  const ttlMs = (maxAgeMatch ? Number(maxAgeMatch[1]) : 3600) * 1000;
+
+  cachedGoogleCerts = {
+    keys: Array.isArray(data?.keys) ? data.keys : [],
+    expiresAt: Date.now() + ttlMs,
+  };
+  return cachedGoogleCerts.keys;
+}
+
+/**
+ * Cryptographically verify a Google ID token against Google's official OIDC JWKS.
+ */
+export const verifyGoogleIdToken = async (idToken) => {
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  if (!clientId) {
+    throw httpError('Google OAuth is not configured on the server (GOOGLE_CLIENT_ID missing).', 503);
+  }
+
+  const decoded = jwt.decode(idToken, { complete: true });
+  if (!decoded || !decoded.header?.kid || decoded.header?.alg !== 'RS256') {
+    throw httpError('Invalid Google ID token format.', 401);
+  }
+
+  let keys = await fetchGoogleJwks(false);
+  let jwk = keys.find((k) => k.kid === decoded.header.kid);
+  if (!jwk) {
+    keys = await fetchGoogleJwks(true);
+    jwk = keys.find((k) => k.kid === decoded.header.kid);
+  }
+  if (!jwk) {
+    throw httpError('Unable to verify Google token signature (signing key not found).', 401);
+  }
+
+  const publicKey = crypto.createPublicKey({ key: jwk, format: 'jwk' });
+  let payload;
+  try {
+    payload = jwt.verify(idToken, publicKey, {
+      algorithms: ['RS256'],
+      audience: clientId,
+      issuer: ['https://accounts.google.com', 'accounts.google.com'],
+    });
+  } catch (err) {
+    throw httpError(`Google token verification failed: ${err.message}`, 401);
+  }
+
+  return payload;
+};
+
+/**
+ * Authenticate or register a Retail Customer (role === 'CUSTOMER') via Google OAuth.
+ * Strictly blocks ADMIN and WHOLESALE_CUSTOMER accounts from using Google Sign-In.
+ */
+export const googleLoginUser = async ({ idToken }, verifyFn = verifyGoogleIdToken) => {
+  const payload = await verifyFn(idToken);
+
+  if (!payload?.sub || !payload?.email || payload?.email_verified !== true) {
+    throw httpError('Google account email must be verified to sign in.', 401);
+  }
+
+  const googleId = String(payload.sub);
+  const cleanEmail = String(payload.email).trim().toLowerCase();
+  const displayName = String(payload.name || cleanEmail.split('@')[0]).trim().slice(0, 60);
+  const picture = payload.picture ? String(payload.picture) : null;
+
+  let user = await prisma.user.findFirst({
+    where: {
+      OR: [{ googleId }, { email: cleanEmail }],
+    },
+    include: {
+      wholesaleApplication: {
+        select: {
+          id: true,
+          status: true,
+          businessName: true,
+          rejectionReason: true,
+          reviewedAt: true,
+        },
+      },
+    },
+  });
+
+  if (user) {
+    // Strictly block ADMIN and WHOLESALE_CUSTOMER accounts from Google Sign-In
+    if (user.role !== 'CUSTOMER') {
+      throw httpError(
+        'Google Sign-In is only available for Retail Customer accounts. Wholesale and Admin users must sign in with email and password.',
+        403
+      );
+    }
+
+    // Also block accounts that have applied for Wholesale access to preserve Retail-only isolation
+    if (user.wholesaleApplication) {
+      throw httpError(
+        'Google Sign-In is restricted to Retail Storefront customers only. Please use email and password.',
+        403
+      );
+    }
+
+    if (!user.isActive) {
+      throw httpError('Your account has been deactivated. Please contact support.', 403);
+    }
+
+    // Prevent linking if email is already bound to a different Google subject
+    if (user.googleId && user.googleId !== googleId) {
+      throw httpError('This email is already linked to a different Google account.', 409);
+    }
+
+    // Safe account linking for verified existing Retail Customer email
+    if (!user.googleId || !user.emailVerified || (!user.avatar && picture)) {
+      user = await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          googleId,
+          emailVerified: true,
+          ...(!user.avatar && picture ? { avatar: picture } : {}),
+        },
+        include: {
+          wholesaleApplication: {
+            select: {
+              id: true,
+              status: true,
+              businessName: true,
+              rejectionReason: true,
+              reviewedAt: true,
+            },
+          },
+        },
+      });
+    }
+  } else {
+    // Create new Retail Customer account (default role: CUSTOMER)
+    user = await prisma.user.create({
+      data: {
+        name: displayName,
+        email: cleanEmail,
+        password: null,
+        googleId,
+        authProvider: 'GOOGLE',
+        emailVerified: true,
+        avatar: picture,
+        role: 'CUSTOMER',
+        isActive: true,
+      },
+    });
+  }
+
+  const token = signToken({ id: user.id, email: user.email, role: user.role });
+
+  // Non-blocking Registration Confirmation email (notification only; never blocks login or fails registration)
+  sendWelcomeEmail({ name: user.name, email: user.email }).catch((emailErr) => {
+    console.warn(`[AuthService] Welcome email not delivered for ${user.email}: ${emailErr.message}`);
+  });
+
+  return { user: sanitize(user), token };
 };

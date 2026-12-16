@@ -100,3 +100,47 @@ export const createAdminValidator = [
     .matches(/[a-z]/).withMessage('Password must contain at least one lowercase letter')
     .matches(/[0-9]/).withMessage('Password must contain at least one number'),
 ];
+
+// ── Google OAuth Login (Retail Customers Only) ────────────────
+export const googleLoginValidator = [
+  body('idToken')
+    .trim()
+    .notEmpty().withMessage('Google ID token is required'),
+];
+
+// ── Forgot Password & OTP Reset ───────────────────────────────
+export const forgotPasswordRequestValidator = [
+  body('email')
+    .trim()
+    .notEmpty().withMessage('Email address is required')
+    .isEmail().withMessage('Please provide a valid email address')
+    .normalizeEmail(),
+];
+
+export const verifyOtpValidator = [
+  body('email')
+    .trim()
+    .notEmpty().withMessage('Email address is required')
+    .isEmail().withMessage('Please provide a valid email address')
+    .normalizeEmail(),
+  body('otp')
+    .trim()
+    .matches(/^\d{6}$/).withMessage('OTP must be a 6-digit numeric code'),
+];
+
+export const resetPasswordValidator = [
+  body('email')
+    .trim()
+    .notEmpty().withMessage('Email address is required')
+    .isEmail().withMessage('Please provide a valid email address')
+    .normalizeEmail(),
+  body('resetToken')
+    .trim()
+    .notEmpty().withMessage('Password reset authorization token is required'),
+  body('newPassword')
+    .notEmpty().withMessage('New password is required')
+    .isLength({ min: 8 }).withMessage('New password must be at least 8 characters')
+    .matches(/[A-Z]/).withMessage('New password must contain at least one uppercase letter')
+    .matches(/[a-z]/).withMessage('New password must contain at least one lowercase letter')
+    .matches(/[0-9]/).withMessage('New password must contain at least one number'),
+];

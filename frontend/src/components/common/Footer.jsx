@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom';
 import { Phone, Mail, MapPin, ShieldCheck, Truck, RefreshCw, Send } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { subscribeNewsletter } from '../../services/storefrontService.js';
+import ClothMartLogo from './ClothMartLogo.jsx';
 
 export default function Footer() {
   const { isAuthenticated, isAdmin, isWholesale, isPendingWholesale, isRejectedWholesale } = useAuth();
@@ -68,13 +69,8 @@ export default function Footer() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-8 mb-12">
           {/* Brand Info */}
           <div>
-            <div className="flex items-center gap-2 mb-4">
-              <div className="w-8 h-8 bg-primary-600 rounded-lg flex items-center justify-center text-white font-bold">
-                C
-              </div>
-              <span className="text-xl font-bold text-white tracking-tight">
-                Cloth<span className="text-primary-500">Mart</span>
-              </span>
+            <div className="mb-4">
+              <ClothMartLogo variant="horizontal" size="md" tone="dark" />
             </div>
             <p className="text-xs text-gray-400 leading-relaxed mb-4">
               Bangladesh premier clothing commerce platform unifying retail apparel shopping and verified B2B wholesale trade.

@@ -22,6 +22,7 @@ import { useAuth } from '../../../context/AuthContext.jsx';
 import { placeOrder, validateCoupon } from '../../../services/orderService.js';
 import { getAddresses, getStorefrontConfig } from '../../../services/storefrontService.js';
 import Button from '../../../components/common/Button.jsx';
+import ClothMartLogo from '../../../components/common/ClothMartLogo.jsx';
 
 const BUY_NOW_STORAGE_KEY = 'clothmart_buy_now';
 const BD_DISTRICTS = [
@@ -346,6 +347,9 @@ export default function CheckoutPage() {
       <div className="bg-gray-50 min-h-screen py-16">
         <div className="container-page max-w-xl">
           <div className="card p-8 sm:p-12 text-center shadow-lg">
+            <div className="flex justify-center mb-5">
+              <ClothMartLogo variant="horizontal" size="sm" tone="light" />
+            </div>
             <div className="w-20 h-20 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto mb-6 shadow-sm">
               <CheckCircle2 size={44} />
             </div>

@@ -3,6 +3,10 @@
 
 import prisma from '../config/prismaClient.js';
 import { createNotification, notifyAdmins } from './notification.service.js';
+import {
+  sendWholesaleApprovedEmail,
+  sendWholesaleRejectedEmail,
+} from './email/email.service.js';
 
 // In-memory application tracking fallback for local development when DB is offline
 const fallbackApplications = new Map();
@@ -519,6 +523,17 @@ export const approveApplication = async (applicationId, adminUser) => {
       link: '/shop/wholesale',
     });
 
+    // Non-blocking approval email to applicant's registered email address
+    sendWholesaleApprovedEmail({
+      name: updatedUser.name,
+      email: updatedUser.email,
+      businessName: updatedApp.businessName,
+    }).catch((emailErr) => {
+      console.warn(
+        `[Wholesale] Approval email delivery failed for application #${updatedApp.id}: ${emailErr.message}`
+      );
+    });
+
     return {
       application: updatedApp,
       user: updatedUser,
@@ -609,6 +624,13 @@ export const rejectApplication = async (applicationId, adminUser, reason) => {
       throw err;
     }
 
+    // Prevent duplicate rejection & duplicate rejection emails
+    if (application.status === 'REJECTED') {
+      const err = new Error('This wholesale application has already been rejected');
+      err.statusCode = 400;
+      throw err;
+    }
+
     const now = new Date();
 
     const updatedApp = await prisma.wholesaleApplication.update({
@@ -619,6 +641,11 @@ export const rejectApplication = async (applicationId, adminUser, reason) => {
         reviewedAt: now,
         reviewedById: adminUser.id,
       },
+      include: {
+        user: {
+          select: { id: true, name: true, email: true, role: true },
+        },
+      },
     });
 
     // Notify user of rejection with reason
@@ -628,6 +655,20 @@ export const rejectApplication = async (applicationId, adminUser, reason) => {
       type: 'WARNING',
       link: '/wholesale/application-status',
     });
+
+    // Non-blocking rejection email to applicant's registered email address (does not modify Retail role)
+    if (updatedApp.user?.email) {
+      sendWholesaleRejectedEmail({
+        name: updatedApp.user.name,
+        email: updatedApp.user.email,
+        businessName: updatedApp.businessName,
+        reason: updatedApp.rejectionReason,
+      }).catch((emailErr) => {
+        console.warn(
+          `[Wholesale] Rejection email delivery failed for application #${updatedApp.id}: ${emailErr.message}`
+        );
+      });
+    }
 
     return {
       application: updatedApp,

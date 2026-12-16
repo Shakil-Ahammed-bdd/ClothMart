@@ -10,6 +10,8 @@ import * as authApi from '../../services/authApi.js';
 import { submitWholesaleApplication } from '../../features/wholesale/services/wholesaleService.js';
 import Alert from '../../components/common/Alert.jsx';
 import Button from '../../components/common/Button.jsx';
+import GoogleSignInButton from '../../components/common/GoogleSignInButton.jsx';
+import ClothMartLogo from '../../components/common/ClothMartLogo.jsx';
 
 /**
  * Standalone FormField component declared OUTSIDE RegisterPage.
@@ -238,12 +240,9 @@ export default function RegisterPage() {
     <div className="min-h-screen flex">
       {/* Left branding panel */}
       <div className="hidden lg:flex lg:w-5/12 bg-gradient-to-br from-primary-700 to-primary-900 flex-col justify-between p-12">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 bg-white/20 rounded-xl flex items-center justify-center">
-            <ShoppingBag size={22} className="text-white" />
-          </div>
-          <span className="text-white text-xl font-bold">ClothMart</span>
-        </div>
+        <Link to="/" className="inline-flex items-center">
+          <ClothMartLogo variant="horizontal" size="md" tone="dark" />
+        </Link>
         <div>
           <h1 className="text-4xl font-bold text-white leading-tight mb-4">
             Join ClothMart Today
@@ -271,11 +270,10 @@ export default function RegisterPage() {
       <div className="flex-1 flex items-center justify-center p-6 bg-gray-50 overflow-y-auto">
         <div className="w-full max-w-md py-8">
           {/* Mobile logo */}
-          <div className="flex items-center gap-2 justify-center mb-8 lg:hidden">
-            <div className="w-9 h-9 bg-primary-600 rounded-xl flex items-center justify-center">
-              <ShoppingBag size={18} className="text-white" />
-            </div>
-            <span className="text-primary-700 text-xl font-bold">ClothMart</span>
+          <div className="flex justify-center mb-8 lg:hidden">
+            <Link to="/">
+              <ClothMartLogo variant="full" size="lg" />
+            </Link>
           </div>
 
           <div className="card p-8">
@@ -489,6 +487,40 @@ export default function RegisterPage() {
                 Create Account
               </Button>
             </form>
+
+            {accountType === 'RETAIL' && (
+              <div className="mt-5">
+                <div className="relative flex items-center justify-center my-4">
+                  <div className="border-t border-gray-200 w-full" />
+                  <span className="bg-white px-3 text-xs text-gray-400 uppercase tracking-wider shrink-0">
+                    Or Continue with Google (Retail)
+                  </span>
+                  <div className="border-t border-gray-200 w-full" />
+                </div>
+                <GoogleSignInButton
+                  onCredential={async (idToken) => {
+                    try {
+                      setLoading(true);
+                      setError('');
+                      const res = await authApi.googleLogin(idToken);
+                      const { user, token } = res.data.data;
+                      if (user.role !== 'CUSTOMER') {
+                        setError('Google Sign-In is only available for Retail Customer accounts.');
+                        return;
+                      }
+                      login(user, token);
+                      navigate(redirectTarget || '/shop/retail', { replace: true });
+                    } catch (err) {
+                      setError(err.response?.data?.message || err.message || 'Google sign-in failed.');
+                    } finally {
+                      setLoading(false);
+                    }
+                  }}
+                  onError={setError}
+                  disabled={loading}
+                />
+              </div>
+            )}
 
             <p className="text-center text-sm text-gray-500 mt-6">
               Already have an account?{' '}

@@ -91,17 +91,25 @@ enum TicketStatus {
   CLOSED
 }
 
+enum AuthProvider {
+  LOCAL
+  GOOGLE
+}
+
 // ═══════════════════════════════════════
 //  USER
 // ═══════════════════════════════════════
 
 model User {
-  id        Int      @id @default(autoincrement())
-  name      String
-  email     String   @unique
-  password  String // bcrypt hash – NEVER plain text
-  phone     String?
-  role      Role     @default(CUSTOMER)
+  id            Int          @id @default(autoincrement())
+  name          String
+  email         String       @unique
+  password      String? // bcrypt hash – NULL for Google-only accounts
+  googleId      String?      @unique
+  authProvider  AuthProvider @default(LOCAL)
+  emailVerified Boolean      @default(false)
+  phone         String?
+  role          Role         @default(CUSTOMER)
   isActive  Boolean  @default(true)
   avatar    String? // URL to profile image
   createdAt DateTime @default(now())
@@ -129,6 +137,7 @@ model User {
   supportTickets       SupportTicket[]
   auditLogs            AuditLog[]
   bookedShipments      Shipment[]             @relation("ShipmentBookedBy")
+  passwordResetOtps    PasswordResetOtp[]
 
   @@index([email])
   @@index([role])
@@ -840,4 +849,32 @@ model CourierWebhookEvent {
   @@index([provider, consignmentId])
   @@index([processed])
   @@map("courier_webhook_events")
+}
+
+// ═══════════════════════════════════════
+//  PASSWORD RESET OTP & TOKENS
+// ═══════════════════════════════════════
+
+model PasswordResetOtp {
+  id                  Int       @id @default(autoincrement())
+  userId              Int
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  email               String
+  otpHash             String
+  purpose             String    @default("PASSWORD_RESET")
+  attempts            Int       @default(0)
+  maxAttempts         Int       @default(5)
+  expiresAt           DateTime
+  resendAvailableAt   DateTime
+  verifiedAt          DateTime?
+  resetTokenHash      String?   @unique
+  resetTokenExpiresAt DateTime?
+  usedAt              DateTime?
+  invalidatedAt       DateTime?
+  createdAt           DateTime  @default(now())
+
+  @@index([userId, purpose])
+  @@index([email, createdAt])
+  @@index([expiresAt])
+  @@map("password_reset_otps")
 }
