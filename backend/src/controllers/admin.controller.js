@@ -1,8 +1,6 @@
 // backend/src/controllers/admin.controller.js
 // Controllers for all admin dashboard features.
 
-import fs from 'fs';
-import crypto from 'crypto';
 import { validationResult } from 'express-validator';
 import * as adminService from '../services/admin.service.js';
 import * as bannerService from '../services/banner.service.js';
@@ -15,6 +13,10 @@ import * as analyticsService from '../services/analytics.service.js';
 import * as reviewService    from '../services/review.service.js';
 import * as returnSupportSvc from '../services/returnSupport.service.js';
 import * as adminOpsService  from '../services/adminOperations.service.js';
+import {
+  assertCloudinaryConfiguredForProduction,
+  storeUploadedImage,
+} from '../services/cloudinaryUpload.service.js';
 import { sendSuccess, sendError } from '../utils/apiResponse.js';
 
 const checkValidation = (req, res) => {
@@ -38,50 +40,6 @@ export const getDashboardStats = async (req, res, next) => {
 
 // ── 2. Product Management ─────────────────────────────────────
 // ── 2. Product Management & Image Uploads ─────────────────────
-const hasCloudinaryConfig = () => {
-  const name = process.env.CLOUDINARY_CLOUD_NAME;
-  const key = process.env.CLOUDINARY_API_KEY;
-  const secret = process.env.CLOUDINARY_API_SECRET;
-  return Boolean(
-    name &&
-    key &&
-    secret &&
-    !name.includes('your_') &&
-    !key.includes('your_') &&
-    !secret.includes('your_')
-  );
-};
-
-const uploadFileToCloudinary = async (file) => {
-  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
-  const apiKey = process.env.CLOUDINARY_API_KEY;
-  const apiSecret = process.env.CLOUDINARY_API_SECRET;
-  const timestamp = Math.floor(Date.now() / 1000);
-  const folder = 'clothmart/products';
-  const signaturePayload = `folder=${folder}&timestamp=${timestamp}${apiSecret}`;
-  const signature = crypto.createHash('sha1').update(signaturePayload).digest('hex');
-
-  const form = new FormData();
-  const buffer = await fs.promises.readFile(file.path);
-  form.append('file', new Blob([buffer], { type: file.mimetype }), file.originalname);
-  form.append('api_key', apiKey);
-  form.append('timestamp', String(timestamp));
-  form.append('folder', folder);
-  form.append('signature', signature);
-
-  const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
-    method: 'POST',
-    body: form,
-  });
-  if (!response.ok) {
-    throw new Error('Cloudinary upload failed');
-  }
-  const data = await response.json();
-  // Clean up temp local file after cloud upload
-  await fs.promises.unlink(file.path).catch(() => {});
-  return data.secure_url;
-};
-
 export const uploadProductImages = async (req, res, next) => {
   try {
     const files = req.files || [];
@@ -89,21 +47,13 @@ export const uploadProductImages = async (req, res, next) => {
       return sendError(res, 'Please select at least one JPG, PNG, or WebP image to upload.', 400);
     }
 
-    const useCloud = hasCloudinaryConfig();
+    await assertCloudinaryConfiguredForProduction(files);
     const uploaded = [];
     for (const file of files) {
-      let url = `/api/uploads/products/${file.filename}`;
-      let storage = 'local';
-      if (useCloud) {
-        try {
-          url = await uploadFileToCloudinary(file);
-          storage = 'cloudinary';
-        } catch {
-          // Fallback to persistent local upload if Cloudinary call fails
-          url = `/api/uploads/products/${file.filename}`;
-          storage = 'local';
-        }
-      }
+      const { url, storage } = await storeUploadedImage(file, {
+        folder: 'clothmart/products',
+        localUrl: `/api/uploads/products/${file.filename}`,
+      });
       uploaded.push({
         url,
         filename: file.filename,
@@ -127,17 +77,11 @@ export const uploadCategoryImage = async (req, res, next) => {
       return sendError(res, 'Please select a JPG, PNG, or WebP image to upload.', 400);
     }
 
-    let url = `/api/uploads/categories/${file.filename}`;
-    let storage = 'local';
-    if (hasCloudinaryConfig()) {
-      try {
-        url = await uploadFileToCloudinary(file);
-        storage = 'cloudinary';
-      } catch {
-        url = `/api/uploads/categories/${file.filename}`;
-        storage = 'local';
-      }
-    }
+    await assertCloudinaryConfiguredForProduction([file]);
+    const { url, storage } = await storeUploadedImage(file, {
+      folder: 'clothmart/categories',
+      localUrl: `/api/uploads/categories/${file.filename}`,
+    });
 
     sendSuccess(
       res,
@@ -164,17 +108,11 @@ export const uploadBannerImage = async (req, res, next) => {
       return sendError(res, 'Please select a JPG, PNG, or WebP banner image to upload.', 400);
     }
 
-    let url = `/api/uploads/banners/${file.filename}`;
-    let storage = 'local';
-    if (hasCloudinaryConfig()) {
-      try {
-        url = await uploadFileToCloudinary(file);
-        storage = 'cloudinary';
-      } catch {
-        url = `/api/uploads/banners/${file.filename}`;
-        storage = 'local';
-      }
-    }
+    await assertCloudinaryConfiguredForProduction([file]);
+    const { url, storage } = await storeUploadedImage(file, {
+      folder: 'clothmart/banners',
+      localUrl: `/api/uploads/banners/${file.filename}`,
+    });
 
     sendSuccess(
       res,

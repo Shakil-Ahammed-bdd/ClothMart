@@ -8,8 +8,20 @@
 import axios from 'axios';
 import { getOrCreateCartSessionKey } from './reservationService.js';
 
+// Keep all API traffic on this client. Vite injects VITE_API_BASE_URL at build
+// time; only local development may use the local backend as a default.
+const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || (
+  import.meta.env.DEV ? '/api' : ''
+);
+
+if (!apiBaseUrl) {
+  throw new Error('VITE_API_BASE_URL must be configured for production builds.');
+}
+
+export const API_BASE_URL = apiBaseUrl;
+
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? '/api' : 'http://localhost:5000/api'),
+  baseURL: apiBaseUrl,
   timeout: 15000,
   headers: { 'Content-Type': 'application/json' },
 });

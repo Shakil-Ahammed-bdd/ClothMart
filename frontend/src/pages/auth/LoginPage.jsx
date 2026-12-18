@@ -110,7 +110,7 @@ export default function LoginPage() {
       let message = err.response?.data?.message;
       if (!message) {
         if (err.code === 'ERR_NETWORK' || !err.response) {
-          message = 'Unable to connect to the backend server. Please verify the backend is running on http://localhost:5000.';
+          message = 'Unable to connect to the server. Please check your connection and try again.';
         } else {
           message = err.message || 'Login failed. Please try again.';
         }

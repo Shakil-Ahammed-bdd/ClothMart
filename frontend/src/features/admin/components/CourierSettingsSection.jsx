@@ -20,6 +20,7 @@ import {
 } from '../services/adminService.js';
 import Button from '../../../components/common/Button.jsx';
 import Input from '../../../components/common/Input.jsx';
+import { API_BASE_URL } from '../../../services/api.js';
 
 export default function CourierSettingsSection({ onFeedback }) {
   const [configs, setConfigs] = useState({});
@@ -47,7 +48,7 @@ export default function CourierSettingsSection({ onFeedback }) {
     webhookSecret: '',
   });
 
-  const apiBase = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
+  const apiBase = API_BASE_URL;
 
   const loadConfigs = useCallback(async () => {
     try {

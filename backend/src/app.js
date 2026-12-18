@@ -27,6 +27,7 @@ const app = express();
 
 // ── CORS ──────────────────────────────────────────────────────
 const allowedOrigins = [
+  'https://clothmartshop.vercel.app',
   'http://localhost:5173',
   'http://127.0.0.1:5173',
   'http://localhost:5174',
@@ -72,6 +73,30 @@ if (process.env.NODE_ENV !== 'production') {
 }
 
 // ── Health Check ──────────────────────────────────────────────
+app.get('/api', (_req, res) => {
+  res.json({
+    success: true,
+    message: 'Welcome to the ClothMart API',
+    health: '/api/health',
+    endpoints: [
+      '/api/auth',
+      '/api/products',
+      '/api/categories',
+      '/api/wholesale',
+      '/api/admin',
+      '/api/notifications',
+      '/api/orders',
+      '/api/reservations',
+      '/api/reviews',
+      '/api/wishlist',
+      '/api/returns',
+      '/api/support',
+      '/api/storefront',
+      '/api/courier',
+    ],
+  });
+});
+
 app.get('/api/health', (_req, res) => {
   res.json({
     success:     true,

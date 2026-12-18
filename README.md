@@ -87,7 +87,7 @@ ClothMart provides:
 | **ORM** | Prisma 5 |
 | **Auth** | JWT (jsonwebtoken), bcryptjs |
 | **Validation** | express-validator |
-| **Image Storage** | Cloudinary (optional) |
+| **Image Storage** | Cloudinary in production; local disk fallback in development |
 | **Dev Tools** | Nodemon, Morgan, Vite DevServer Proxy |
 
 ---
@@ -252,8 +252,9 @@ clothmart/
 | `GET` | `/api/notifications` | JWT | Get user's in-app notifications (`?unreadOnly=true` for active unread bell list; full history by default) |
 | `PATCH` | `/api/notifications/:id/read` | JWT | Mark a single owned notification as read |
 | `PATCH` | `/api/notifications/read-all` | JWT | Acknowledge all unread notifications (used by auto-clear on bell open while preserving DB history) |
-| `POST` | `/api/admin/uploads/products` | ADMIN | Upload JPG/JPEG/PNG/WebP product images (max 5 MB, Cloudinary if configured or `/api/uploads/products/...`) |
-| `POST` | `/api/admin/uploads/categories` | ADMIN | Upload JPG/JPEG/PNG/WebP category image (max 5 MB, Cloudinary if configured or `/api/uploads/categories/...`) |
+| `POST` | `/api/admin/uploads/products` | ADMIN | Upload JPG/JPEG/PNG/WebP product images (max 5 MB; Cloudinary folder `clothmart/products`) |
+| `POST` | `/api/admin/uploads/categories` | ADMIN | Upload JPG/JPEG/PNG/WebP category image (max 5 MB; Cloudinary folder `clothmart/categories`) |
+| `POST` | `/api/admin/uploads/banners` | ADMIN | Upload JPG/JPEG/PNG/WebP banner image (max 5 MB; Cloudinary folder `clothmart/banners`) |
 | `GET` | `/api/reservations` | Optional JWT / `x-cart-session` | Get active & expired temporary stock reservations for user or guest session |
 | `POST` | `/api/reservations` | Optional JWT / `x-cart-session` | Reserve variant stock atomically (`mode: 'add' \| 'set'`) |
 | `PATCH` | `/api/reservations/:variantId` | Optional JWT / `x-cart-session` | Update reserved quantity for a variant |
@@ -314,7 +315,9 @@ Register → Login → Submit Wholesale Application (business details)
 | `JWT_SECRET` | Secret for signing JWT tokens |
 | `JWT_EXPIRES_IN` | Token lifetime (e.g. `7d`) |
 | `CLIENT_URL` | Frontend origin for CORS |
-| `CLOUDINARY_*` | Cloudinary image upload credentials |
+| `CLOUDINARY_CLOUD_NAME` | Cloudinary cloud name; required for production image uploads |
+| `CLOUDINARY_API_KEY` | Cloudinary API key; required for production image uploads |
+| `CLOUDINARY_API_SECRET` | Cloudinary API secret; required for production image uploads |
 | `RESERVATION_TIMEOUT_MINUTES` | Temporary cart stock reservation TTL in minutes (default `15`) |
 
 ### `frontend/.env.local`

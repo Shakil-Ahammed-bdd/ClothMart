@@ -20,46 +20,67 @@ const ensureUploadDir = (dir) => {
   }
 };
 
+const isServerlessRuntime = () =>
+  process.env.NODE_ENV === 'production' ||
+  ['production', 'preview'].includes(process.env.VERCEL_ENV) ||
+  (Boolean(process.env.VERCEL) && process.env.VERCEL_ENV !== 'development');
+
 const ALLOWED_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
 const ALLOWED_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 
 /**
  * Verify actual file header magic bytes to prevent spoofed file extensions/MIME types.
  */
-export const verifyImageMagicBytes = async (filePath) => {
-  const fh = await fs.promises.open(filePath, 'r');
-  try {
-    const buf = Buffer.alloc(12);
-    const { bytesRead } = await fh.read(buf, 0, 12, 0);
-    if (bytesRead < 4) return false;
-    // JPEG: FF D8 FF
-    if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return true;
-    // PNG: 89 50 4E 47 0D 0A 1A 0A
-    if (
-      bytesRead >= 8 &&
-      buf[0] === 0x89 &&
-      buf[1] === 0x50 &&
-      buf[2] === 0x4e &&
-      buf[3] === 0x47 &&
-      buf[4] === 0x0d &&
-      buf[5] === 0x0a &&
-      buf[6] === 0x1a &&
-      buf[7] === 0x0a
-    ) {
-      return true;
+export const verifyImageMagicBytes = async (fileOrPath) => {
+  let buf;
+  if (Buffer.isBuffer(fileOrPath)) {
+    buf = fileOrPath.subarray(0, 12);
+  } else if (Buffer.isBuffer(fileOrPath?.buffer)) {
+    buf = fileOrPath.buffer.subarray(0, 12);
+  } else {
+    const fh = await fs.promises.open(fileOrPath?.path || fileOrPath, 'r');
+    try {
+      buf = Buffer.alloc(12);
+      const { bytesRead } = await fh.read(buf, 0, 12, 0);
+      if (bytesRead < 4) return false;
+    } finally {
+      await fh.close();
     }
-    // WebP: RIFF....WEBP
-    if (
-      bytesRead >= 12 &&
-      buf.toString('ascii', 0, 4) === 'RIFF' &&
-      buf.toString('ascii', 8, 12) === 'WEBP'
-    ) {
-      return true;
-    }
-    return false;
-  } finally {
-    await fh.close();
   }
+  const bytesRead = buf.length;
+  if (bytesRead < 4) return false;
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return true;
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    bytesRead >= 8 &&
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return true;
+  }
+  // WebP: RIFF....WEBP
+  if (
+    bytesRead >= 12 &&
+    buf.toString('ascii', 0, 4) === 'RIFF' &&
+    buf.toString('ascii', 8, 12) === 'WEBP'
+  ) {
+    return true;
+  }
+  return false;
+};
+
+const makeFilename = (file, prefix) => {
+  const ext = path.extname(file.originalname || '').toLowerCase() || '.jpg';
+  const safeExt = ALLOWED_EXTS.has(ext) ? ext : '.jpg';
+  const token = crypto.randomBytes(6).toString('hex');
+  return `${prefix}-${Date.now()}-${token}${safeExt}`;
 };
 
 const makeStorage = (targetDir, prefix) =>
@@ -68,13 +89,11 @@ const makeStorage = (targetDir, prefix) =>
       ensureUploadDir(targetDir);
       cb(null, targetDir);
     },
-    filename: (_req, file, cb) => {
-      const ext = path.extname(file.originalname || '').toLowerCase() || '.jpg';
-      const safeExt = ALLOWED_EXTS.has(ext) ? ext : '.jpg';
-      const token = crypto.randomBytes(6).toString('hex');
-      cb(null, `${prefix}-${Date.now()}-${token}${safeExt}`);
-    },
+    filename: (_req, file, cb) => cb(null, makeFilename(file, prefix)),
   });
+
+const makeUploadStorage = (targetDir, prefix) =>
+  isServerlessRuntime() ? multer.memoryStorage() : makeStorage(targetDir, prefix);
 
 const fileFilter = (_req, file, cb) => {
   const ext = path.extname(file.originalname || '').toLowerCase();
@@ -88,7 +107,7 @@ const fileFilter = (_req, file, cb) => {
 };
 
 const productUploader = multer({
-  storage: makeStorage(PRODUCTS_UPLOAD_DIR, 'prod'),
+  storage: makeUploadStorage(PRODUCTS_UPLOAD_DIR, 'prod'),
   fileFilter,
   limits: {
     fileSize: 5 * 1024 * 1024, // 5 MB per image
@@ -97,7 +116,7 @@ const productUploader = multer({
 });
 
 const categoryUploader = multer({
-  storage: makeStorage(CATEGORIES_UPLOAD_DIR, 'cat'),
+  storage: makeUploadStorage(CATEGORIES_UPLOAD_DIR, 'cat'),
   fileFilter,
   limits: {
     fileSize: 5 * 1024 * 1024, // 5 MB
@@ -106,7 +125,7 @@ const categoryUploader = multer({
 });
 
 const bannerUploader = multer({
-  storage: makeStorage(BANNERS_UPLOAD_DIR, 'banner'),
+  storage: makeUploadStorage(BANNERS_UPLOAD_DIR, 'banner'),
   fileFilter,
   limits: {
     fileSize: 5 * 1024 * 1024, // 5 MB
@@ -143,17 +162,19 @@ const avatarUploader = multer({
 
 const validateUploadedFilesContent = async (files = []) => {
   for (const file of files) {
-    const valid = await verifyImageMagicBytes(file.path);
+    const valid = await verifyImageMagicBytes(file);
     if (!valid) {
       // Remove invalid files immediately
-      await Promise.allSettled(files.map((f) => fs.promises.unlink(f.path)));
+      await Promise.allSettled(
+        files.filter((f) => f.path).map((f) => fs.promises.unlink(f.path))
+      );
       return false;
     }
   }
   return true;
 };
 
-const handleMulterResult = (req, res, next, err, filesList) => {
+const handleMulterResult = (req, res, next, err, filesList, filenamePrefix) => {
   if (err) {
     if (err instanceof multer.MulterError) {
       if (err.code === 'LIMIT_FILE_SIZE') {
@@ -169,6 +190,11 @@ const handleMulterResult = (req, res, next, err, filesList) => {
 
   validateUploadedFilesContent(filesList)
     .then((ok) => {
+      for (const file of filesList) {
+        if (!file.filename) {
+          file.filename = makeFilename(file, filenamePrefix);
+        }
+      }
       if (!ok) {
         return sendError(res, 'Invalid or corrupted image file content. Please upload a real JPG, PNG, or WebP image.', 400);
       }
@@ -179,36 +205,36 @@ const handleMulterResult = (req, res, next, err, filesList) => {
 
 export const handleProductImageUpload = (req, res, next) => {
   productUploader.array('images', 6)(req, res, (err) => {
-    handleMulterResult(req, res, next, err, req.files || []);
+    handleMulterResult(req, res, next, err, req.files || [], 'prod');
   });
 };
 
 export const handleCategoryImageUpload = (req, res, next) => {
   categoryUploader.single('image')(req, res, (err) => {
-    handleMulterResult(req, res, next, err, req.file ? [req.file] : []);
+    handleMulterResult(req, res, next, err, req.file ? [req.file] : [], 'cat');
   });
 };
 
 export const handleBannerImageUpload = (req, res, next) => {
   bannerUploader.single('image')(req, res, (err) => {
-    handleMulterResult(req, res, next, err, req.file ? [req.file] : []);
+    handleMulterResult(req, res, next, err, req.file ? [req.file] : [], 'banner');
   });
 };
 
 export const handleReviewImageUpload = (req, res, next) => {
   reviewUploader.array('images', 3)(req, res, (err) => {
-    handleMulterResult(req, res, next, err, req.files || []);
+    handleMulterResult(req, res, next, err, req.files || [], 'rev');
   });
 };
 
 export const handleReturnImageUpload = (req, res, next) => {
   returnUploader.array('images', 4)(req, res, (err) => {
-    handleMulterResult(req, res, next, err, req.files || []);
+    handleMulterResult(req, res, next, err, req.files || [], 'ret');
   });
 };
 
 export const handleAvatarImageUpload = (req, res, next) => {
   avatarUploader.single('image')(req, res, (err) => {
-    handleMulterResult(req, res, next, err, req.file ? [req.file] : []);
+    handleMulterResult(req, res, next, err, req.file ? [req.file] : [], 'avatar');
   });
 };
