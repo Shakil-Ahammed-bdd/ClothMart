@@ -6,11 +6,13 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ShoppingBag, Heart, Check } from 'lucide-react';
 import { formatPrice } from '../../../utils/formatters.js';
+import {
+  PRODUCT_IMAGE_PLACEHOLDER,
+  getProductDisplayImageUrl,
+  getProductImageUrl,
+} from '../../../utils/productImage.js';
 import { useCart } from '../../../context/CartContext.jsx';
 import { useWishlist } from '../../../context/WishlistContext.jsx';
-
-const FALLBACK_IMG =
-  'https://images.unsplash.com/photo-1523381210434-271e8be1f52b?w=600&auto=format&fit=crop&q=80';
 
 export default function WholesaleProductCard({ product }) {
   const navigate = useNavigate();
@@ -18,10 +20,8 @@ export default function WholesaleProductCard({ product }) {
   const { isWishlisted, toggleWishlist } = useWishlist();
   const wishlisted = isWishlisted(product.id);
 
-  const primaryImg =
-    product.images?.find((img) => img.isPrimary)?.url ||
-    product.images?.[0]?.url ||
-    FALLBACK_IMG;
+  const productImageUrl = getProductImageUrl(product.images);
+  const primaryImg = getProductDisplayImageUrl(product.images);
 
   const moq = parseInt(product.moq, 10) || 1;
   const variants = product.variants || [];
@@ -63,7 +63,7 @@ export default function WholesaleProductCard({ product }) {
         moq,
         quantity: moq,
         stock: eligibleVariant.stock,
-        imageUrl: primaryImg,
+        imageUrl: productImageUrl,
       });
       setAddedNotice(true);
       setTimeout(() => setAddedNotice(false), 1800);
@@ -82,6 +82,7 @@ export default function WholesaleProductCard({ product }) {
       >
         <img
           src={primaryImg}
+          onError={(e) => { e.currentTarget.src = PRODUCT_IMAGE_PLACEHOLDER; }}
           alt={product.name}
           className="h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
           loading="lazy"

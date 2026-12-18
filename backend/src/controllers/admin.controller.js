@@ -15,6 +15,8 @@ import * as returnSupportSvc from '../services/returnSupport.service.js';
 import * as adminOpsService  from '../services/adminOperations.service.js';
 import {
   assertCloudinaryConfiguredForProduction,
+  createCloudinaryUploadSignature,
+  isCloudinaryConfigured,
   storeUploadedImage,
 } from '../services/cloudinaryUpload.service.js';
 import { sendSuccess, sendError } from '../utils/apiResponse.js';
@@ -40,6 +42,47 @@ export const getDashboardStats = async (req, res, next) => {
 
 // ── 2. Product Management ─────────────────────────────────────
 // ── 2. Product Management & Image Uploads ─────────────────────
+const IMAGE_UPLOAD_FOLDERS = {
+  products: 'clothmart/products',
+  categories: 'clothmart/categories',
+  banners: 'clothmart/banners',
+};
+const ALLOWED_UPLOAD_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+const ALLOWED_UPLOAD_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+
+export const createImageUploadSignatures = async (req, res, next) => {
+  try {
+    const { kind, files = [] } = req.body || {};
+    const folder = IMAGE_UPLOAD_FOLDERS[kind];
+    const requestedCount = Array.isArray(files) ? files.length : 0;
+    const maxCount = kind === 'products' ? 6 : 1;
+    const validFiles = Array.isArray(files) && files.every((file) => {
+      const extension = String(file?.name || '').split('.').pop()?.toLowerCase();
+      const normalizedExtension = extension ? `.${extension}` : '';
+      return ALLOWED_UPLOAD_MIMES.has(String(file?.type || '').toLowerCase()) &&
+        ALLOWED_UPLOAD_EXTENSIONS.has(normalizedExtension) &&
+        Number.isFinite(Number(file?.size)) &&
+        Number(file.size) > 0 &&
+        Number(file.size) <= 5 * 1024 * 1024;
+    });
+    if (!folder || requestedCount < 1 || requestedCount > maxCount || !validFiles) {
+      return sendError(res, 'Invalid image upload type or count.', 400);
+    }
+
+    if (!isCloudinaryConfigured()) {
+      await assertCloudinaryConfiguredForProduction([]);
+      return sendSuccess(res, { storage: 'local', uploads: [] }, 'Use local development upload storage');
+    }
+
+    const uploads = Array.from({ length: requestedCount }, () =>
+      createCloudinaryUploadSignature(folder)
+    );
+    sendSuccess(res, { storage: 'cloudinary', uploads }, 'Cloudinary upload signatures created');
+  } catch (err) {
+    next(err);
+  }
+};
+
 export const uploadProductImages = async (req, res, next) => {
   try {
     const files = req.files || [];

@@ -10,6 +10,8 @@ const isConfigured = () => {
   return values.every((value) => value && !value.includes('your_'));
 };
 
+export const isCloudinaryConfigured = isConfigured;
+
 const isProductionRuntime = () =>
   process.env.NODE_ENV === 'production' ||
   ['production', 'preview'].includes(process.env.VERCEL_ENV) ||
@@ -30,12 +32,8 @@ export const assertCloudinaryConfiguredForProduction = async (files) => {
 };
 
 export const uploadFileToCloudinary = async (file, folder) => {
-  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
-  const apiKey = process.env.CLOUDINARY_API_KEY;
-  const apiSecret = process.env.CLOUDINARY_API_SECRET;
-  const timestamp = Math.floor(Date.now() / 1000);
-  const signaturePayload = `folder=${folder}&timestamp=${timestamp}${apiSecret}`;
-  const signature = crypto.createHash('sha1').update(signaturePayload).digest('hex');
+  const uploadParams = createCloudinaryUploadSignature(folder);
+  const { cloudName, apiKey, timestamp, publicId, signature } = uploadParams;
 
   const form = new FormData();
   const buffer = Buffer.isBuffer(file.buffer) ? file.buffer : await fs.readFile(file.path);
@@ -43,6 +41,8 @@ export const uploadFileToCloudinary = async (file, folder) => {
   form.append('api_key', apiKey);
   form.append('timestamp', String(timestamp));
   form.append('folder', folder);
+  form.append('public_id', publicId);
+  form.append('allowed_formats', 'jpg,jpeg,png,webp');
   form.append('signature', signature);
 
   const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
@@ -59,6 +59,23 @@ export const uploadFileToCloudinary = async (file, folder) => {
   }
   await removeTempFile(file);
   return data.secure_url;
+};
+
+export const createCloudinaryUploadSignature = (folder) => {
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+  const apiKey = process.env.CLOUDINARY_API_KEY;
+  const apiSecret = process.env.CLOUDINARY_API_SECRET;
+  if (!isConfigured()) {
+    const error = new Error('Cloudinary image uploads are not configured.');
+    error.statusCode = 503;
+    throw error;
+  }
+  const timestamp = Math.floor(Date.now() / 1000);
+  const publicId = crypto.randomUUID();
+  const signaturePayload =
+    `allowed_formats=jpg,jpeg,png,webp&folder=${folder}&public_id=${publicId}&timestamp=${timestamp}${apiSecret}`;
+  const signature = crypto.createHash('sha1').update(signaturePayload).digest('hex');
+  return { cloudName, apiKey, timestamp, folder, publicId, signature };
 };
 
 export const storeUploadedImage = async (file, { folder, localUrl }) => {

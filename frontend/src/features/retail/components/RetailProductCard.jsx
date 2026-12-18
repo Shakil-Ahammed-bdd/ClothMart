@@ -6,6 +6,11 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ShoppingBag, Heart, Check } from 'lucide-react';
 import { formatPrice } from '../../../utils/formatters.js';
+import {
+  PRODUCT_IMAGE_PLACEHOLDER,
+  getProductDisplayImageUrl,
+  getProductImageUrl,
+} from '../../../utils/productImage.js';
 import { useCart } from '../../../context/CartContext.jsx';
 import { useWishlist } from '../../../context/WishlistContext.jsx';
 
@@ -15,10 +20,8 @@ export default function RetailProductCard({ product }) {
   const { isWishlisted, toggleWishlist } = useWishlist();
   const wishlisted = isWishlisted(product.id);
 
-  const primaryImg =
-    product.images?.find((img) => img.isPrimary)?.url ||
-    product.images?.[0]?.url ||
-    'https://images.unsplash.com/photo-1523381210434-271e8be1f52b?w=600&auto=format&fit=crop&q=80';
+  const productImageUrl = getProductImageUrl(product.images);
+  const primaryImg = getProductDisplayImageUrl(product.images);
 
   const variants = product.variants || [];
   const defaultVariant = variants.find((v) => Number(v.stock) > 0) || variants[0];
@@ -48,7 +51,7 @@ export default function RetailProductCard({ product }) {
         price: product.retailPrice,
         quantity: 1,
         stock: defaultVariant.stock,
-        imageUrl: primaryImg,
+        imageUrl: productImageUrl,
       });
       setAddedNotice(true);
       setTimeout(() => setAddedNotice(false), 1800);
@@ -71,6 +74,7 @@ export default function RetailProductCard({ product }) {
       >
         <img
           src={primaryImg}
+          onError={(e) => { e.currentTarget.src = PRODUCT_IMAGE_PLACEHOLDER; }}
           alt={product.name}
           className="h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
           loading="lazy"

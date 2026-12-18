@@ -41,6 +41,7 @@ import * as orderService from '../../../services/orderService.js';
 import * as storefrontService from '../../../services/storefrontService.js';
 import Loader from '../../../components/common/Loader.jsx';
 import Button from '../../../components/common/Button.jsx';
+import { PRODUCT_IMAGE_PLACEHOLDER } from '../../../utils/productImage.js';
 
 const BD_DISTRICTS = [
   'Dhaka',
@@ -56,9 +57,6 @@ const BD_DISTRICTS = [
   'Cumilla',
   'Bogura',
 ];
-
-const FALLBACK_IMG =
-  'https://images.unsplash.com/photo-1523381210434-271e8be1f52b?w=200&auto=format&fit=crop&q=70';
 
 const SIDEBAR_TABS = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutGrid },
@@ -619,7 +617,7 @@ export default function CustomerDashboard() {
                               className="flex items-center gap-3 p-2 rounded-lg border border-gray-100 hover:border-primary-300 transition"
                             >
                               <img
-                                src={item.images?.[0]?.url || FALLBACK_IMG}
+                                src={item.images?.[0]?.url || PRODUCT_IMAGE_PLACEHOLDER}
                                 alt={item.name}
                                 className="w-12 h-12 rounded-md object-cover bg-gray-100 shrink-0"
                               />
@@ -721,7 +719,7 @@ export default function CustomerDashboard() {
                           >
                             <Link to={`/shop/retail/${item.slug}`} className="aspect-[3/4] bg-gray-50 block">
                               <img
-                                src={item.images?.[0]?.url || FALLBACK_IMG}
+                                src={item.images?.[0]?.url || PRODUCT_IMAGE_PLACEHOLDER}
                                 alt={item.name}
                                 className="w-full h-full object-cover"
                               />

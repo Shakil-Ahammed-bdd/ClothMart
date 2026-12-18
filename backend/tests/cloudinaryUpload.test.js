@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { Readable } from 'node:stream';
 import fsSync from 'node:fs';
@@ -12,6 +13,7 @@ import {
 import { adminOnly } from '../src/middlewares/adminMiddleware.js';
 import { protect } from '../src/middlewares/authMiddleware.js';
 const {
+  createImageUploadSignatures,
   uploadProductImages,
   uploadCategoryImage,
   uploadBannerImage,
@@ -93,6 +95,57 @@ const invokeUploadController = async (handler, req) => {
   });
   return { statusCode: res.statusCode, body: response };
 };
+
+test('admin signature endpoint creates short-lived folder-specific upload credentials without the API secret', async () => {
+  process.env.NODE_ENV = 'production';
+  delete process.env.VERCEL;
+  delete process.env.VERCEL_ENV;
+  setCloudinaryConfig();
+
+  for (const [kind, folder, count] of [
+    ['products', 'clothmart/products', 2],
+    ['categories', 'clothmart/categories', 1],
+    ['banners', 'clothmart/banners', 1],
+  ]) {
+    const files = Array.from({ length: count }, (_, index) => ({
+      name: `image-${index}.png`,
+      type: 'image/png',
+      size: 1024,
+    }));
+    const result = await invokeUploadController(createImageUploadSignatures, {
+      body: { kind, files },
+    });
+    const uploads = result.body.data.uploads;
+    assert.equal(result.body.data.storage, 'cloudinary');
+    assert.equal(uploads.length, count);
+    assert.ok(uploads.every((upload) => upload.folder === folder));
+    assert.ok(uploads.every((upload) => upload.cloudName === 'test-cloud'));
+    assert.ok(uploads.every((upload) => upload.apiKey === 'test-key'));
+    assert.equal(new Set(uploads.map((upload) => upload.publicId)).size, count);
+    for (const upload of uploads) {
+      const payload = `allowed_formats=jpg,jpeg,png,webp&folder=${folder}&public_id=${upload.publicId}&timestamp=${upload.timestamp}test-secret`;
+      const expectedSignature = crypto.createHash('sha1').update(payload).digest('hex');
+      assert.equal(upload.signature, expectedSignature);
+    }
+    assert.equal(JSON.stringify(result.body).includes('test-secret'), false);
+  }
+});
+
+test('production upload signature endpoint rejects missing Cloudinary credentials', async () => {
+  process.env.NODE_ENV = 'development';
+  process.env.VERCEL = '1';
+  process.env.VERCEL_ENV = 'production';
+  delete process.env.CLOUDINARY_CLOUD_NAME;
+  delete process.env.CLOUDINARY_API_KEY;
+  delete process.env.CLOUDINARY_API_SECRET;
+
+  await assert.rejects(
+    invokeUploadController(createImageUploadSignatures, {
+      body: { kind: 'products', files: [{ name: 'one.png', type: 'image/png', size: 1024 }] },
+    }),
+    (error) => error.statusCode === 503 && /Cloudinary credentials/.test(error.message)
+  );
+});
 
 test('uploads products, categories, and banners to their own Cloudinary folders', async () => {
   process.env.NODE_ENV = 'development';

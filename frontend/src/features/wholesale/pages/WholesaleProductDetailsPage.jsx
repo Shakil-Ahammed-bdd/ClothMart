@@ -31,11 +31,10 @@ import Loader from '../../../components/common/Loader.jsx';
 import Button from '../../../components/common/Button.jsx';
 import Modal from '../../../components/common/Modal.jsx';
 import { formatPrice } from '../../../utils/formatters.js';
+import { PRODUCT_IMAGE_PLACEHOLDER, getProductDisplayImageUrl, getProductImageUrl } from '../../../utils/productImage.js';
 import { useCart } from '../../../context/CartContext.jsx';
 import { useWishlist } from '../../../context/WishlistContext.jsx';
 
-const FALLBACK_IMG =
-  'https://images.unsplash.com/photo-1523381210434-271e8be1f52b?w=800&auto=format&fit=crop&q=80';
 const WHATSAPP_NUM = '8801516520790';
 const PHONE_NUM = '+8801516520790';
 const DISPLAY_PHONE = '01516520790';
@@ -166,9 +165,8 @@ export default function WholesaleProductDetailsPage() {
     );
   }
 
-  const gallery =
-    product.images?.length > 0 ? product.images : [{ url: FALLBACK_IMG, isPrimary: true }];
-  const activeImgUrl = gallery[activeImgIdx]?.url || gallery[0]?.url || FALLBACK_IMG;
+  const gallery = Array.isArray(product.images) ? product.images : [];
+  const activeImgUrl = gallery[activeImgIdx]?.url || gallery[0]?.url || PRODUCT_IMAGE_PLACEHOLDER;
 
   const moq = parseInt(product.moq, 10) || 1;
   const variants = product.variants || [];
@@ -235,7 +233,7 @@ export default function WholesaleProductDetailsPage() {
         moq,
         quantity: bulkQty,
         stock: activeVariant.stock,
-        imageUrl: activeImgUrl,
+        imageUrl: getProductImageUrl(product.images),
       });
       return true;
     } catch (err) {
@@ -297,6 +295,7 @@ export default function WholesaleProductDetailsPage() {
             <div className="relative aspect-square rounded-xl overflow-hidden bg-gray-100 group">
               <img
                 src={activeImgUrl}
+                onError={(e) => { e.currentTarget.src = PRODUCT_IMAGE_PLACEHOLDER; }}
                 alt={product.name}
                 className="w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
               />
@@ -339,7 +338,8 @@ export default function WholesaleProductDetailsPage() {
                     }`}
                   >
                     <img
-                      src={img.url}
+                      src={img.url || PRODUCT_IMAGE_PLACEHOLDER}
+                      onError={(e) => { e.currentTarget.src = PRODUCT_IMAGE_PLACEHOLDER; }}
                       alt={`${product.name} ${idx + 1}`}
                       className="w-full h-full object-cover"
                     />
@@ -618,10 +618,7 @@ export default function WholesaleProductDetailsPage() {
             ) : (
               <div className="grid grid-cols-2 lg:grid-cols-1 gap-3">
                 {relatedProducts.slice(0, 4).map((rel) => {
-                  const relImg =
-                    rel.images?.find((i) => i.isPrimary)?.url ||
-                    rel.images?.[0]?.url ||
-                    FALLBACK_IMG;
+                  const relImg = getProductDisplayImageUrl(rel.images);
                   return (
                     <Link
                       key={rel.id}
@@ -631,6 +628,7 @@ export default function WholesaleProductDetailsPage() {
                       <div className="w-16 h-16 lg:w-full lg:aspect-square rounded-lg overflow-hidden bg-gray-50 shrink-0">
                         <img
                           src={relImg}
+                          onError={(e) => { e.currentTarget.src = PRODUCT_IMAGE_PLACEHOLDER; }}
                           alt={rel.name}
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                         />
@@ -771,6 +769,7 @@ export default function WholesaleProductDetailsPage() {
         <div className="relative bg-gray-100 rounded-xl overflow-hidden">
           <img
             src={activeImgUrl}
+            onError={(e) => { e.currentTarget.src = PRODUCT_IMAGE_PLACEHOLDER; }}
             alt={product.name}
             className="w-full max-h-[75vh] object-contain mx-auto"
           />

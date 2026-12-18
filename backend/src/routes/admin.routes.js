@@ -27,6 +27,7 @@ router.use(protect, adminOnly);
 router.get('/dashboard-stats', adminCtrl.getDashboardStats);
 
 // ── 2. Product Management & Image Uploads ─────────────────────
+router.post('/uploads/signatures', adminCtrl.createImageUploadSignatures);
 router.post('/uploads/products', handleProductImageUpload, adminCtrl.uploadProductImages);
 router.post('/uploads/categories', handleCategoryImageUpload, adminCtrl.uploadCategoryImage);
 router.post('/uploads/banners', handleBannerImageUpload, adminCtrl.uploadBannerImage);

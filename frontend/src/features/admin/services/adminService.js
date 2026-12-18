@@ -2,6 +2,46 @@
 // API client for all ClothMart administrator operations.
 
 import api from '../../../services/api.js';
+import { uploadSignedFileToCloudinary } from './cloudinaryUpload.js';
+
+const ALLOWED_UPLOAD_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+const ALLOWED_UPLOAD_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+const MAX_UPLOAD_SIZE = 5 * 1024 * 1024;
+
+const getUploadSignatures = async (kind, files) => {
+  const response = await api.post('/admin/uploads/signatures', {
+    kind,
+    files: files.map((file) => ({ name: file.name, type: file.type, size: file.size })),
+  });
+  return response.data.data;
+};
+
+const validateUploadFiles = (files, maximumCount) => {
+  if (files.length < 1 || files.length > maximumCount) {
+    throw new Error(`Select between 1 and ${maximumCount} image(s) to upload.`);
+  }
+  for (const file of files) {
+    const extension = `.${String(file.name || '').split('.').pop().toLowerCase()}`;
+    if (!ALLOWED_UPLOAD_TYPES.has((file.type || '').toLowerCase()) ||
+        !ALLOWED_UPLOAD_EXTENSIONS.has(extension)) {
+      throw new Error(`Unsupported image format for "${file.name}". Upload JPG, JPEG, PNG, or WebP.`);
+    }
+    if (!file.size || file.size > MAX_UPLOAD_SIZE) {
+      throw new Error(`"${file.name}" must be smaller than 5 MB.`);
+    }
+  }
+};
+
+const uploadFilesDirectOrLocally = async (kind, files, onUploadProgress, localUpload) => {
+  const signing = await getUploadSignatures(kind, files.length);
+  if (signing.storage === 'local') return localUpload();
+  const uploads = await Promise.all(
+    files.map((file, index) =>
+      uploadSignedFileToCloudinary(file, signing.uploads[index], onUploadProgress)
+    )
+  );
+  return uploads;
+};
 
 // ── 1. Dashboard Metrics ──────────────────────────────────────
 export const getDashboardStats = async () => {
@@ -26,35 +66,46 @@ export const createProduct = async (data) => {
 };
 
 export const uploadProductImages = async (files, onUploadProgress) => {
-  const formData = new FormData();
-  Array.from(files).forEach((file) => {
-    formData.append('images', file);
+  const selectedFiles = Array.from(files);
+  validateUploadFiles(selectedFiles, 6);
+  const images = await uploadFilesDirectOrLocally('products', selectedFiles, onUploadProgress, async () => {
+    const formData = new FormData();
+    selectedFiles.forEach((file) => formData.append('images', file));
+    const response = await api.post('/admin/uploads/products', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress,
+    });
+    return response.data.data.images;
   });
-  const response = await api.post('/admin/uploads/products', formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-    onUploadProgress,
-  });
-  return response.data;
+  return { success: true, message: 'Product images uploaded successfully', data: { images } };
 };
 
 export const uploadCategoryImage = async (file, onUploadProgress) => {
-  const formData = new FormData();
-  formData.append('image', file);
-  const response = await api.post('/admin/uploads/categories', formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-    onUploadProgress,
+  validateUploadFiles([file], 1);
+  const [image] = await uploadFilesDirectOrLocally('categories', [file], onUploadProgress, async () => {
+    const formData = new FormData();
+    formData.append('image', file);
+    const response = await api.post('/admin/uploads/categories', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress,
+    });
+    return [response.data.data];
   });
-  return response.data;
+  return { success: true, message: 'Category image uploaded successfully', data: image };
 };
 
 export const uploadBannerImage = async (file, onUploadProgress) => {
-  const formData = new FormData();
-  formData.append('image', file);
-  const response = await api.post('/admin/uploads/banners', formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-    onUploadProgress,
+  validateUploadFiles([file], 1);
+  const [image] = await uploadFilesDirectOrLocally('banners', [file], onUploadProgress, async () => {
+    const formData = new FormData();
+    formData.append('image', file);
+    const response = await api.post('/admin/uploads/banners', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress,
+    });
+    return [response.data.data];
   });
-  return response.data;
+  return { success: true, message: 'Banner image uploaded successfully', data: image };
 };
 
 export const getAdminBanners = async (portal) => {

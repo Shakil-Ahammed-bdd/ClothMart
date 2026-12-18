@@ -33,10 +33,10 @@ import Loader from '../../../components/common/Loader.jsx';
 import Button from '../../../components/common/Button.jsx';
 import Modal from '../../../components/common/Modal.jsx';
 import { formatPrice } from '../../../utils/formatters.js';
+import { PRODUCT_IMAGE_PLACEHOLDER, getProductDisplayImageUrl, getProductImageUrl } from '../../../utils/productImage.js';
 import { useCart } from '../../../context/CartContext.jsx';
 import { useWishlist } from '../../../context/WishlistContext.jsx';
 
-const FALLBACK_IMG = 'https://images.unsplash.com/photo-1523381210434-271e8be1f52b?w=800&auto=format&fit=crop&q=80';
 const WHATSAPP_NUM = '8801516520790';
 const PHONE_NUM = '+8801516520790';
 const DISPLAY_PHONE = '01516520790';
@@ -120,7 +120,7 @@ export default function RetailProductDetailsPage() {
         const res = await retailService.getRetailProductBySlug(slug);
         const data = res.data;
         setProduct(data);
-        setActiveImage(data.images?.find((img) => img.isPrimary)?.url || data.images?.[0]?.url || FALLBACK_IMG);
+        setActiveImage(getProductImageUrl(data.images));
 
         const variants = data.variants || [];
         const firstInStock = variants.find((v) => v.stock > 0) || variants[0];
@@ -209,7 +209,7 @@ export default function RetailProductDetailsPage() {
     price: product.retailPrice,
     quantity: qty,
     stock: activeVariant.stock,
-    imageUrl: activeImage || FALLBACK_IMG,
+    imageUrl: activeImage || '',
   });
 
   const handleAddToCart = async () => {
@@ -289,7 +289,7 @@ export default function RetailProductDetailsPage() {
           price: item.retailPrice,
           quantity: 1,
           stock: v.stock,
-          imageUrl: item.images?.find((i) => i.isPrimary)?.url || item.images?.[0]?.url || FALLBACK_IMG,
+          imageUrl: getProductImageUrl(item.images),
         });
       }
     }
@@ -345,8 +345,8 @@ export default function RetailProductDetailsPage() {
                   onClick={() => setZoomOpen(true)}
                 >
                   <img
-                    src={activeImage || FALLBACK_IMG}
-                    onError={(e) => { e.currentTarget.src = FALLBACK_IMG; }}
+                    src={activeImage || PRODUCT_IMAGE_PLACEHOLDER}
+                    onError={(e) => { e.currentTarget.src = PRODUCT_IMAGE_PLACEHOLDER; }}
                     alt={product.name}
                     className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                   />
@@ -379,7 +379,7 @@ export default function RetailProductDetailsPage() {
                           activeImage === img.url ? 'border-primary-600' : 'border-gray-200 hover:border-gray-400'
                         }`}
                       >
-                        <img src={img.url} onError={(e) => { e.currentTarget.src = FALLBACK_IMG; }} alt="" className="w-full h-full object-cover" />
+                        <img src={img.url || PRODUCT_IMAGE_PLACEHOLDER} onError={(e) => { e.currentTarget.src = PRODUCT_IMAGE_PLACEHOLDER; }} alt="" className="w-full h-full object-cover" />
                       </button>
                     ))}
                   </div>
@@ -642,7 +642,7 @@ export default function RetailProductDetailsPage() {
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3">
                 {relatedProducts.slice(relatedPage * 4, relatedPage * 4 + 4).map((rel) => {
-                  const img = rel.images?.find((i) => i.isPrimary)?.url || rel.images?.[0]?.url || FALLBACK_IMG;
+                  const img = getProductDisplayImageUrl(rel.images);
                   const relHasDisc = Number(rel.retailDiscountPct) > 0 && Number(rel.basePrice) > Number(rel.retailPrice);
                   return (
                     <Link
@@ -650,7 +650,7 @@ export default function RetailProductDetailsPage() {
                       to={`/shop/retail/${rel.slug}`}
                       className="flex items-center gap-3 p-2 rounded-xl border border-gray-100 hover:border-primary-300 hover:bg-primary-50/20 transition group"
                     >
-                      <img src={img} onError={(e) => { e.currentTarget.src = FALLBACK_IMG; }} alt={rel.name} className="w-16 h-16 rounded-lg object-cover shrink-0 bg-gray-100" />
+                      <img src={img} onError={(e) => { e.currentTarget.src = PRODUCT_IMAGE_PLACEHOLDER; }} alt={rel.name} className="w-16 h-16 rounded-lg object-cover shrink-0 bg-gray-100" />
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-gray-900 group-hover:text-primary-600 line-clamp-2">{rel.name}</p>
                         <div className="flex items-baseline gap-1.5 mt-1">
@@ -675,7 +675,7 @@ export default function RetailProductDetailsPage() {
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
               <div className="flex flex-wrap items-center gap-4">
                 {fbtAllItems.map((item, idx) => {
-                  const img = item.images?.find((i) => i.isPrimary)?.url || item.images?.[0]?.url || FALLBACK_IMG;
+                  const img = getProductDisplayImageUrl(item.images);
                   const checked = Boolean(fbtSelected[item.id]);
                   return (
                     <div key={item.id} className="flex items-center gap-3">
@@ -687,7 +687,7 @@ export default function RetailProductDetailsPage() {
                           onChange={(e) => setFbtSelected((prev) => ({ ...prev, [item.id]: e.target.checked }))}
                           className="rounded text-rose-600"
                         />
-                        <img src={img} alt={item.name} className="w-12 h-12 rounded-lg object-cover bg-gray-100" />
+                        <img src={img} onError={(e) => { e.currentTarget.src = PRODUCT_IMAGE_PLACEHOLDER; }} alt={item.name} className="w-12 h-12 rounded-lg object-cover bg-gray-100" />
                         <div className="text-xs max-w-[150px]">
                           <p className="font-bold text-gray-900 line-clamp-1">{item.name}</p>
                           <p className="font-black text-rose-600">{formatPrice(item.retailPrice)}</p>
@@ -899,7 +899,7 @@ export default function RetailProductDetailsPage() {
       {/* Image Zoom Fullscreen Preview Modal */}
       <Modal isOpen={zoomOpen} onClose={() => setZoomOpen(false)} title={product.name} size="lg">
         <div className="flex justify-center bg-gray-100 rounded-xl overflow-hidden">
-          <img src={activeImage || FALLBACK_IMG} alt={product.name} className="max-h-[75vh] w-auto object-contain" />
+          <img src={activeImage || PRODUCT_IMAGE_PLACEHOLDER} onError={(e) => { e.currentTarget.src = PRODUCT_IMAGE_PLACEHOLDER; }} alt={product.name} className="max-h-[75vh] w-auto object-contain" />
         </div>
       </Modal>
     </div>

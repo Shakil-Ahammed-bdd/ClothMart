@@ -31,6 +31,7 @@ import Input from '../../../components/common/Input.jsx';
 import Alert from '../../../components/common/Alert.jsx';
 import Loader from '../../../components/common/Loader.jsx';
 import { formatPrice } from '../../../utils/formatters.js';
+import { PRODUCT_IMAGE_PLACEHOLDER } from '../../../utils/productImage.js';
 
 const STANDARD_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL'];
 const STANDARD_COLORS = [
@@ -689,7 +690,7 @@ export default function ProductsPage() {
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-3">
                           <img
-                            src={primaryImg || 'https://placehold.co/60x60'}
+                            src={primaryImg || PRODUCT_IMAGE_PLACEHOLDER}
                             alt={p.name}
                             className="w-10 h-10 object-cover rounded-xl border border-gray-100 shadow-sm shrink-0"
                           />

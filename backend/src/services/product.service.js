@@ -1644,7 +1644,7 @@ const computeProductPricing = (data, existing = null) => {
   };
 };
 
-const normalizeImagesInput = (images = []) => {
+export const normalizeProductImagesInput = (images = []) => {
   const valid = (Array.isArray(images) ? images : [])
     .filter((img) => img && typeof img.url === 'string' && img.url.trim().length > 0)
     .map((img) => ({
@@ -1658,6 +1658,26 @@ const normalizeImagesInput = (images = []) => {
     url: img.url,
     isPrimary: idx === targetIdx,
   }));
+};
+
+export const buildProductImageCreateInput = (images) => ({
+  create: normalizeProductImagesInput(images),
+});
+
+export const replaceProductImages = async (tx, productId, images) => {
+  if (!Array.isArray(images)) return;
+
+  const normalizedImages = normalizeProductImagesInput(images);
+  await tx.productImage.deleteMany({ where: { productId } });
+  if (normalizedImages.length > 0) {
+    await tx.productImage.createMany({
+      data: normalizedImages.map((image) => ({
+        productId,
+        url: image.url,
+        isPrimary: image.isPrimary,
+      })),
+    });
+  }
 };
 
 const normalizeVariantsInput = (variants = []) => {
@@ -1699,7 +1719,6 @@ export const createProduct = async (data) => {
   }
 
   const pricing = computeProductPricing(data);
-  const normalizedImages = normalizeImagesInput(images);
   const normalizedVariants = normalizeVariantsInput(variants);
   const slug = data.slug
     ? slugifyText(data.slug)
@@ -1724,9 +1743,7 @@ export const createProduct = async (data) => {
         isBestSeller: Boolean(isBestSeller),
         details: details && typeof details === 'object' ? details : undefined,
         internalNotes: internalNotes ? String(internalNotes) : null,
-        images: {
-          create: normalizedImages,
-        },
+        images: buildProductImageCreateInput(images),
         variants: {
           create: normalizedVariants.map(({ size, color, stock, sku }) => ({
             size,
@@ -1826,19 +1843,7 @@ export const updateProduct = async (id, data) => {
       });
 
       // Replace images cleanly if provided
-      if (Array.isArray(data.images)) {
-        const normalizedImages = normalizeImagesInput(data.images);
-        await tx.productImage.deleteMany({ where: { productId } });
-        if (normalizedImages.length > 0) {
-          await tx.productImage.createMany({
-            data: normalizedImages.map((img) => ({
-              productId,
-              url: img.url,
-              isPrimary: img.isPrimary,
-            })),
-          });
-        }
-      }
+      await replaceProductImages(tx, productId, data.images);
 
       // Safely sync variants if provided (never delete variants referenced by historical orders)
       if (Array.isArray(data.variants)) {

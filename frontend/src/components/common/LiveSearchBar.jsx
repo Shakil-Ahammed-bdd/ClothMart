@@ -8,9 +8,7 @@ import { Search, X, Loader2, ArrowRight } from 'lucide-react';
 import * as retailService from '../../features/retail/services/retailService.js';
 import * as wholesaleService from '../../features/wholesale/services/wholesaleService.js';
 import { formatPrice } from '../../utils/formatters.js';
-
-const FALLBACK_IMG =
-  'https://images.unsplash.com/photo-1523381210434-271e8be1f52b?w=200&auto=format&fit=crop&q=70';
+import { PRODUCT_IMAGE_PLACEHOLDER, getProductDisplayImageUrl } from '../../utils/productImage.js';
 
 export default function LiveSearchBar({ isOpen, onClose, isWholesale = false }) {
   const navigate = useNavigate();
@@ -208,10 +206,7 @@ export default function LiveSearchBar({ isOpen, onClose, isWholesale = false }) 
             ) : (
               <>
                 {suggestions.map((product, idx) => {
-                  const thumb =
-                    product.images?.find((i) => i.isPrimary)?.url ||
-                    product.images?.[0]?.url ||
-                    FALLBACK_IMG;
+                  const thumb = getProductDisplayImageUrl(product.images);
                   const activePrice = isWholesale ? product.wholesalePrice : product.retailPrice;
                   const discountPct = isWholesale
                     ? Number(product.wholesaleDiscountPct || 0)
@@ -237,7 +232,7 @@ export default function LiveSearchBar({ isOpen, onClose, isWholesale = false }) 
                         src={thumb}
                         alt={product.name}
                         onError={(e) => {
-                          e.currentTarget.src = FALLBACK_IMG;
+                          e.currentTarget.src = PRODUCT_IMAGE_PLACEHOLDER;
                         }}
                         className="w-14 h-14 rounded-md object-cover border border-gray-200 bg-gray-50 shrink-0"
                       />

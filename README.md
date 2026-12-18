@@ -252,9 +252,10 @@ clothmart/
 | `GET` | `/api/notifications` | JWT | Get user's in-app notifications (`?unreadOnly=true` for active unread bell list; full history by default) |
 | `PATCH` | `/api/notifications/:id/read` | JWT | Mark a single owned notification as read |
 | `PATCH` | `/api/notifications/read-all` | JWT | Acknowledge all unread notifications (used by auto-clear on bell open while preserving DB history) |
-| `POST` | `/api/admin/uploads/products` | ADMIN | Upload JPG/JPEG/PNG/WebP product images (max 5 MB; Cloudinary folder `clothmart/products`) |
-| `POST` | `/api/admin/uploads/categories` | ADMIN | Upload JPG/JPEG/PNG/WebP category image (max 5 MB; Cloudinary folder `clothmart/categories`) |
-| `POST` | `/api/admin/uploads/banners` | ADMIN | Upload JPG/JPEG/PNG/WebP banner image (max 5 MB; Cloudinary folder `clothmart/banners`) |
+| `POST` | `/api/admin/uploads/signatures` | ADMIN | Create short-lived signed Cloudinary upload parameters; image bytes upload from browser directly to Cloudinary |
+| `POST` | `/api/admin/uploads/products` | ADMIN | Server-side multipart fallback for JPG/JPEG/PNG/WebP product images (max 5 MB; Cloudinary folder `clothmart/products`) |
+| `POST` | `/api/admin/uploads/categories` | ADMIN | Server-side multipart fallback for JPG/JPEG/PNG/WebP category images (max 5 MB; Cloudinary folder `clothmart/categories`) |
+| `POST` | `/api/admin/uploads/banners` | ADMIN | Server-side multipart fallback for JPG/JPEG/PNG/WebP banner images (max 5 MB; Cloudinary folder `clothmart/banners`) |
 | `GET` | `/api/reservations` | Optional JWT / `x-cart-session` | Get active & expired temporary stock reservations for user or guest session |
 | `POST` | `/api/reservations` | Optional JWT / `x-cart-session` | Reserve variant stock atomically (`mode: 'add' \| 'set'`) |
 | `PATCH` | `/api/reservations/:variantId` | Optional JWT / `x-cart-session` | Update reserved quantity for a variant |

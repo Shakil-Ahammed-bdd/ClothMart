@@ -7,6 +7,7 @@ import { ShoppingBag, Building2, Trash2, ArrowRight, ShieldCheck, AlertCircle, C
 import { useCart } from '../../../context/CartContext.jsx';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import Button from '../../../components/common/Button.jsx';
+import { PRODUCT_IMAGE_PLACEHOLDER } from '../../../utils/productImage.js';
 
 export default function CartPage() {
   const {
@@ -210,7 +211,7 @@ export default function CartPage() {
                       <div key={item.variantId} className="p-4 sm:p-5 flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
                         <div className="flex items-center gap-4">
                           <img
-                            src={item.image || item.imageUrl || 'https://images.unsplash.com/photo-1596755094514-f87e34085b2c?w=120'}
+                            src={item.image || item.imageUrl || PRODUCT_IMAGE_PLACEHOLDER}
                             alt={item.name}
                             className="w-16 h-16 object-cover rounded-lg border border-gray-200 shrink-0"
                           />
