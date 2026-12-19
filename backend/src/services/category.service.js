@@ -2,17 +2,18 @@
 // Business logic for product categories: customer listing and admin CRUD with safe deletion.
 
 import prisma from '../config/prismaClient.js';
+import { getCategoryVisibilityWhere, parseCategoryVisibility } from '../utils/categoryVisibility.js';
 
 // Fallback seed categories if DB is offline during local development or unit testing
 export const DEFAULT_CATEGORIES = [
-  { id: 1, name: "Men's Shirts", slug: 'mens-shirts', sortOrder: 1, productCount: 4, isActive: true },
-  { id: 2, name: "Men's Pants", slug: 'mens-pants', sortOrder: 2, productCount: 3, isActive: true },
-  { id: 3, name: "Women's Tops", slug: 'womens-tops', sortOrder: 3, productCount: 4, isActive: true },
-  { id: 4, name: "Women's Dresses", slug: 'womens-dresses', sortOrder: 4, productCount: 3, isActive: true },
-  { id: 5, name: "Kids' Wear", slug: 'kids-wear', sortOrder: 5, productCount: 2, isActive: true },
-  { id: 6, name: 'Winter Collection', slug: 'winter-collection', sortOrder: 6, productCount: 3, isActive: true },
-  { id: 7, name: 'Summer Collection', slug: 'summer-collection', sortOrder: 7, productCount: 4, isActive: true },
-  { id: 8, name: 'Sportswear', slug: 'sportswear', sortOrder: 8, productCount: 2, isActive: true },
+  { id: 1, name: "Men's Shirts", slug: 'mens-shirts', sortOrder: 1, productCount: 4, isActive: true, showOnRetail: true, showOnWholesale: true },
+  { id: 2, name: "Men's Pants", slug: 'mens-pants', sortOrder: 2, productCount: 3, isActive: true, showOnRetail: true, showOnWholesale: true },
+  { id: 3, name: "Women's Tops", slug: 'womens-tops', sortOrder: 3, productCount: 4, isActive: true, showOnRetail: true, showOnWholesale: true },
+  { id: 4, name: "Women's Dresses", slug: 'womens-dresses', sortOrder: 4, productCount: 3, isActive: true, showOnRetail: true, showOnWholesale: true },
+  { id: 5, name: "Kids' Wear", slug: 'kids-wear', sortOrder: 5, productCount: 2, isActive: true, showOnRetail: true, showOnWholesale: true },
+  { id: 6, name: 'Winter Collection', slug: 'winter-collection', sortOrder: 6, productCount: 3, isActive: true, showOnRetail: true, showOnWholesale: true },
+  { id: 7, name: 'Summer Collection', slug: 'summer-collection', sortOrder: 7, productCount: 4, isActive: true, showOnRetail: true, showOnWholesale: true },
+  { id: 8, name: 'Sportswear', slug: 'sportswear', sortOrder: 8, productCount: 2, isActive: true, showOnRetail: true, showOnWholesale: true },
 ];
 
 let fallbackCategoriesList = [...DEFAULT_CATEGORIES];
@@ -32,7 +33,7 @@ const slugify = (text) =>
 export const getAllCategories = async () => {
   try {
     const categories = await prisma.category.findMany({
-      where: { isActive: true },
+      where: getCategoryVisibilityWhere('RETAIL'),
       orderBy: { sortOrder: 'asc' },
       select: {
         id: true,
@@ -49,6 +50,8 @@ export const getAllCategories = async () => {
         showDescription: true,
         isFeatured: true,
         showInNav: true,
+        showOnRetail: true,
+        showOnWholesale: true,
         seoTitle: true,
         seoDescription: true,
         seoKeywords: true,
@@ -74,6 +77,8 @@ export const getAllCategories = async () => {
       showDescription: cat.showDescription,
       isFeatured: cat.isFeatured,
       showInNav: cat.showInNav,
+      showOnRetail: cat.showOnRetail,
+      showOnWholesale: cat.showOnWholesale,
       seoTitle: cat.seoTitle,
       seoDescription: cat.seoDescription,
       seoKeywords: cat.seoKeywords,
@@ -81,7 +86,7 @@ export const getAllCategories = async () => {
       productCount: cat._count?.products || 0,
     }));
   } catch (error) {
-    return fallbackCategoriesList.filter((c) => c.isActive !== false);
+    return fallbackCategoriesList.filter((c) => c.isActive !== false && c.showOnRetail !== false);
   }
 };
 
@@ -113,25 +118,27 @@ export const getCategoryBySlug = async (slug) => {
         _count: { select: { products: { where: { isActive: true } } } },
         parent: { select: { id: true, name: true, slug: true } },
         children: {
-          where: { isActive: true },
+          where: { isActive: true, showOnRetail: true },
           orderBy: { sortOrder: 'asc' },
           select: {
             id: true,
             name: true,
             slug: true,
             imageUrl: true,
+            showOnRetail: true,
+            showOnWholesale: true,
             _count: { select: { products: { where: { isActive: true } } } },
           },
         },
       },
     });
-    if (found && found.isActive) {
+    if (found && found.isActive && found.showOnRetail) {
       cat = found;
       break;
     }
   }
 
-  if (!cat || !cat.isActive) {
+  if (!cat || !cat.isActive || !cat.showOnRetail) {
     const err = new Error('Category not found or currently unavailable');
     err.statusCode = 404;
     throw err;
@@ -152,6 +159,8 @@ export const getCategoryBySlug = async (slug) => {
     showDescription: cat.showDescription,
     isFeatured: cat.isFeatured,
     showInNav: cat.showInNav,
+    showOnRetail: cat.showOnRetail,
+    showOnWholesale: cat.showOnWholesale,
     seoTitle: cat.seoTitle,
     seoDescription: cat.seoDescription,
     seoKeywords: cat.seoKeywords,
@@ -162,6 +171,8 @@ export const getCategoryBySlug = async (slug) => {
       name: c.name,
       slug: c.slug,
       imageUrl: c.imageUrl,
+      showOnRetail: c.showOnRetail,
+      showOnWholesale: c.showOnWholesale,
       productCount: c._count?.products || 0,
     })),
     productCount: cat._count?.products || 0,
@@ -211,6 +222,8 @@ export const getAdminCategories = async ({ search, page = 1, limit = 20 } = {}) 
         showDescription: cat.showDescription,
         isFeatured: cat.isFeatured,
         showInNav: cat.showInNav,
+        showOnRetail: cat.showOnRetail,
+        showOnWholesale: cat.showOnWholesale,
         seoTitle: cat.seoTitle,
         seoDescription: cat.seoDescription,
         seoKeywords: cat.seoKeywords,
@@ -262,6 +275,8 @@ export const createCategory = async (data) => {
     showDescription,
     isFeatured,
     showInNav,
+    showOnRetail,
+    showOnWholesale,
     seoTitle,
     seoDescription,
     seoKeywords,
@@ -304,6 +319,8 @@ export const createCategory = async (data) => {
         showDescription: showDescription !== undefined ? Boolean(showDescription) : true,
         isFeatured: isFeatured !== undefined ? Boolean(isFeatured) : false,
         showInNav: showInNav !== undefined ? Boolean(showInNav) : true,
+        showOnRetail: parseCategoryVisibility(showOnRetail, 'showOnRetail', true),
+        showOnWholesale: parseCategoryVisibility(showOnWholesale, 'showOnWholesale', true),
         seoTitle: seoTitle?.trim() || null,
         seoDescription: seoDescription?.trim() || null,
         seoKeywords: seoKeywords?.trim() || null,
@@ -324,6 +341,8 @@ export const createCategory = async (data) => {
       imageUrl: imageUrl || null,
       sortOrder: sortOrder ? parseInt(sortOrder, 10) : 0,
       isActive: isActive !== undefined ? Boolean(isActive) : true,
+      showOnRetail: parseCategoryVisibility(showOnRetail, 'showOnRetail', true),
+      showOnWholesale: parseCategoryVisibility(showOnWholesale, 'showOnWholesale', true),
       productCount: 0,
       createdAt: new Date().toISOString(),
     };
@@ -362,6 +381,12 @@ export const updateCategory = async (id, data) => {
     if (data.showDescription !== undefined) updateData.showDescription = Boolean(data.showDescription);
     if (data.isFeatured !== undefined) updateData.isFeatured = Boolean(data.isFeatured);
     if (data.showInNav !== undefined) updateData.showInNav = Boolean(data.showInNav);
+    if (data.showOnRetail !== undefined) {
+      updateData.showOnRetail = parseCategoryVisibility(data.showOnRetail, 'showOnRetail');
+    }
+    if (data.showOnWholesale !== undefined) {
+      updateData.showOnWholesale = parseCategoryVisibility(data.showOnWholesale, 'showOnWholesale');
+    }
     if (data.seoTitle !== undefined) updateData.seoTitle = data.seoTitle?.trim() || null;
     if (data.seoDescription !== undefined) updateData.seoDescription = data.seoDescription?.trim() || null;
     if (data.seoKeywords !== undefined) updateData.seoKeywords = data.seoKeywords?.trim() || null;

@@ -15,6 +15,7 @@ import { rejectApplicationValidator } from '../validators/wholesale.validator.js
 import {
   createProductValidator,
   createCategoryValidator,
+  updateCategoryValidator,
   createAdminValidator,
 } from '../validators/admin.validator.js';
 
@@ -40,7 +41,7 @@ router.delete('/products/:id', adminCtrl.deleteProduct);
 // ── 3. Category Management ────────────────────────────────────
 router.get('/categories', adminCtrl.getCategories);
 router.post('/categories', createCategoryValidator, adminCtrl.createCategory);
-router.put('/categories/:id', adminCtrl.updateCategory);
+router.put('/categories/:id', updateCategoryValidator, adminCtrl.updateCategory);
 router.delete('/categories/:id', adminCtrl.deleteCategory);
 
 // ── 4. Customer Management ────────────────────────────────────

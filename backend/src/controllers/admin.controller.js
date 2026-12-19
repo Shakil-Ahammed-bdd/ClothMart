@@ -245,6 +245,7 @@ export const createCategory = async (req, res, next) => {
 
 export const updateCategory = async (req, res, next) => {
   try {
+    if (!checkValidation(req, res)) return;
     const category = await categoryService.updateCategory(req.params.id, req.body);
     sendSuccess(res, category, 'Category updated successfully');
   } catch (err) {

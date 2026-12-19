@@ -123,10 +123,7 @@ export default function WholesaleShopAllPage() {
     wholesaleService
       .getWholesaleCategories()
       .then((res) => {
-        const list = (res.data || []).filter(
-          (c) => c?.name?.trim().toLowerCase() !== 'apparel'
-        );
-        setCategories(list);
+        setCategories(res.data || []);
       })
       .catch(() => {});
   }, []);
@@ -295,6 +292,12 @@ export default function WholesaleShopAllPage() {
 
   const startIdx = totalProducts === 0 ? 0 : (currentPage - 1) * PAGE_LIMIT + 1;
   const endIdx = Math.min(totalProducts, currentPage * PAGE_LIMIT);
+  const selectedCategoryHasNoProducts =
+    selectedCategoryIds.length === 1 &&
+    categories.some(
+      (category) =>
+        String(category.id) === selectedCategoryIds[0] && Number(category.productCount) === 0
+    );
 
   const renderSidebarContent = () => (
     <div className="space-y-4">
@@ -651,6 +654,7 @@ export default function WholesaleShopAllPage() {
               renderCard={(product) => <WholesaleProductCard key={product.id} product={product} />}
               itemLabel="Wholesale Lots"
               remainingHeading="Explore All Other Wholesale Lots"
+              emptyMessage={selectedCategoryHasNoProducts ? 'No products available in this category yet.' : ''}
             />
           </main>
         </div>

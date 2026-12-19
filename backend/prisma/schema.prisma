@@ -220,6 +220,8 @@ model Category {
   showDescription Boolean    @default(true)
   isFeatured      Boolean    @default(false)
   showInNav       Boolean    @default(true)
+  showOnRetail    Boolean    @default(true)
+  showOnWholesale Boolean    @default(true)
   seoTitle        String?
   seoDescription  String?
   seoKeywords     String?

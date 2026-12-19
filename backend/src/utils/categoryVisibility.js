@@ -1,0 +1,33 @@
+const STOREFRONT_VISIBILITY_FIELDS = {
+  RETAIL: 'showOnRetail',
+  WHOLESALE: 'showOnWholesale',
+};
+
+export const getCategoryVisibilityWhere = (storefront) => {
+  const visibilityField = STOREFRONT_VISIBILITY_FIELDS[String(storefront).toUpperCase()];
+  if (!visibilityField) {
+    throw new TypeError(`Unknown category storefront: ${storefront}`);
+  }
+
+  return { isActive: true, [visibilityField]: true };
+};
+
+export const parseCategoryVisibility = (value, fieldName, defaultValue) => {
+  if (value === undefined) return defaultValue;
+  if (value === true || value === 'true') return true;
+  if (value === false || value === 'false') return false;
+
+  const error = new Error(`${fieldName} must be a boolean value.`);
+  error.statusCode = 400;
+  throw error;
+};
+
+export const toWholesaleCategory = (category) => ({
+  id: category.id,
+  name: category.name,
+  slug: category.slug,
+  imageUrl: category.imageUrl || null,
+  showOnRetail: category.showOnRetail,
+  showOnWholesale: category.showOnWholesale,
+  productCount: category._count?.products || 0,
+});

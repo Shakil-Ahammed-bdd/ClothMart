@@ -53,6 +53,8 @@ export default function CategoriesPage() {
     showDescription: true,
     isFeatured: false,
     showInNav: true,
+    showOnRetail: true,
+    showOnWholesale: true,
     seoTitle: '',
     seoDescription: '',
     seoKeywords: '',
@@ -96,6 +98,8 @@ export default function CategoriesPage() {
       showDescription: true,
       isFeatured: false,
       showInNav: true,
+      showOnRetail: true,
+      showOnWholesale: true,
       seoTitle: '',
       seoDescription: '',
       seoKeywords: '',
@@ -123,6 +127,8 @@ export default function CategoriesPage() {
       showDescription: cat.showDescription !== false,
       isFeatured: Boolean(cat.isFeatured),
       showInNav: cat.showInNav !== false,
+      showOnRetail: cat.showOnRetail !== false,
+      showOnWholesale: cat.showOnWholesale !== false,
       seoTitle: cat.seoTitle || '',
       seoDescription: cat.seoDescription || '',
       seoKeywords: cat.seoKeywords || '',
@@ -239,6 +245,11 @@ export default function CategoriesPage() {
                 <div className="flex items-center gap-1.5 mt-3 text-xs font-semibold text-purple-700 bg-purple-50 px-2.5 py-1 rounded-lg w-fit">
                   <Package size={13} /> {cat.productCount || 0} Products
                 </div>
+                <p className="mt-2 text-[11px] text-gray-500">
+                  Retail: {cat.showOnRetail !== false ? 'Visible' : 'Hidden'}
+                  <span className="mx-1.5 text-gray-300">|</span>
+                  Wholesale: {cat.showOnWholesale !== false ? 'Visible' : 'Hidden'}
+                </p>
               </div>
 
               <div className="pt-4 border-t border-gray-100 mt-4 flex items-center justify-between">
@@ -396,6 +407,36 @@ export default function CategoriesPage() {
           </div>
 
           {/* Display Settings */}
+          <div className="space-y-3 bg-white p-4 rounded-xl border border-gray-200">
+            <div>
+              <h4 className="text-sm font-semibold text-gray-900">Storefront Visibility</h4>
+              <p className="text-xs text-gray-500 mt-1">
+                Choose where this category will be displayed. You can select one or both storefronts.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2.5 cursor-pointer text-sm text-gray-700">
+                <input
+                  type="checkbox"
+                  checked={formData.showOnRetail}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, showOnRetail: e.target.checked }))}
+                  className="rounded text-primary-600 focus:ring-primary-500"
+                />
+                <span>Show on Retail</span>
+              </label>
+              <label className="flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2.5 cursor-pointer text-sm text-gray-700">
+                <input
+                  type="checkbox"
+                  checked={formData.showOnWholesale}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, showOnWholesale: e.target.checked }))}
+                  className="rounded text-primary-600 focus:ring-primary-500"
+                />
+                <span>Show on Wholesale</span>
+              </label>
+            </div>
+          </div>
+
+          {/* Display Settings */}
           <div className="space-y-3 bg-gray-50/70 p-4 rounded-xl border border-gray-200">
             <div className="flex items-center justify-between gap-4">
               <h4 className="text-xs font-bold uppercase tracking-wider text-gray-700">Display Settings</h4>
@@ -411,7 +452,7 @@ export default function CategoriesPage() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
               {[
-                ['isActive', 'Enable Category (visible on storefront)'],
+                ['isActive', 'Active Category'],
                 ['showBanner', 'Show Category Banner'],
                 ['showDescription', 'Show Category Description'],
                 ['isFeatured', 'Featured Category'],

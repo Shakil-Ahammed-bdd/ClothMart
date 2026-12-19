@@ -264,7 +264,7 @@ export default function RetailShopPage() {
               </div>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3.5">
-              {categories.slice(0, 10).map((cat) => (
+              {categories.map((cat) => (
                 <Link
                   key={cat.id}
                   to={`/category/${encodeURIComponent(cat.slug)}`}

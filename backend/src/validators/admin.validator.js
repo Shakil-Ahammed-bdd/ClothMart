@@ -53,6 +53,33 @@ export const createCategoryValidator = [
     .optional()
     .trim()
     .isLength({ max: 3000 }).withMessage('Description cannot exceed 3000 characters'),
+  body('showOnRetail')
+    .optional()
+    .custom((value) => value === true || value === false || value === 'true' || value === 'false')
+    .withMessage('showOnRetail must be a boolean value'),
+  body('showOnWholesale')
+    .optional()
+    .custom((value) => value === true || value === false || value === 'true' || value === 'false')
+    .withMessage('showOnWholesale must be a boolean value'),
+];
+
+export const updateCategoryValidator = [
+  body('name')
+    .optional()
+    .trim()
+    .isLength({ min: 2, max: 80 }).withMessage('Category name must be 2–80 characters'),
+  body('description')
+    .optional()
+    .trim()
+    .isLength({ max: 3000 }).withMessage('Description cannot exceed 3000 characters'),
+  body('showOnRetail')
+    .optional()
+    .custom((value) => value === true || value === false || value === 'true' || value === 'false')
+    .withMessage('showOnRetail must be a boolean value'),
+  body('showOnWholesale')
+    .optional()
+    .custom((value) => value === true || value === false || value === 'true' || value === 'false')
+    .withMessage('showOnWholesale must be a boolean value'),
 ];
 
 export const createAdminValidator = [

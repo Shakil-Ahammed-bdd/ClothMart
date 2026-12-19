@@ -31,6 +31,7 @@ export default function SearchResultsSections({
   renderCard,
   itemLabel = 'Products',
   remainingHeading = 'Explore All Other Products',
+  emptyMessage = '',
 }) {
   if (loading) {
     return <Loader message={`Loading ${itemLabel.toLowerCase()}...`} />;
@@ -101,9 +102,13 @@ export default function SearchResultsSections({
             <div className="w-14 h-14 bg-gray-100 rounded-full flex items-center justify-center text-gray-400 mb-3">
               <PackageX size={28} />
             </div>
-            <h2 className="text-base font-bold text-gray-900 mb-1">No Matching {itemLabel} Found</h2>
+            <h2 className="text-base font-bold text-gray-900 mb-1">
+              {emptyMessage || `No Matching ${itemLabel} Found`}
+            </h2>
             <p className="text-xs text-gray-500 max-w-sm mb-5">
-              Try adjusting your price range or selected filters.
+              {emptyMessage
+                ? 'This category is visible in Wholesale and will stay available when products are added.'
+                : 'Try adjusting your price range or selected filters.'}
             </p>
             <Button variant="primary" size="sm" onClick={onClearAll}>
               Clear All Filters

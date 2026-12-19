@@ -8,6 +8,7 @@ import prisma from '../config/prismaClient.js';
 import { sendSuccess, sendError } from '../utils/apiResponse.js';
 import { protect } from '../middlewares/authMiddleware.js';
 import { applyWholesaleValidator } from '../validators/wholesale.validator.js';
+import { getCategoryVisibilityWhere, toWholesaleCategory } from '../utils/categoryVisibility.js';
 
 const router = Router();
 
@@ -30,8 +31,8 @@ router.get('/banners', async (req, res, next) => {
   }
 });
 
-// Protected active Wholesale categories (only categories with wholesale-eligible products)
-router.get('/categories', async (req, res, next) => {
+// Protected categories are fetched independently from products, so empty categories remain visible.
+export const createWholesaleCategoriesHandler = (categoryModel = prisma.category) => async (req, res, next) => {
   try {
     const allowed =
       req.user.role === 'ADMIN' ||
@@ -39,16 +40,17 @@ router.get('/categories', async (req, res, next) => {
     if (!allowed) {
       return sendError(res, 'Approved wholesale access required.', 403);
     }
-    const categories = await prisma.category.findMany({
-      where: {
-        isActive: true,
-        products: { some: { isActive: true, wholesalePrice: { gt: 0 } } },
-      },
+
+    const categories = await categoryModel.findMany({
+      where: getCategoryVisibilityWhere('WHOLESALE'),
       orderBy: { sortOrder: 'asc' },
       select: {
         id: true,
         name: true,
         slug: true,
+        imageUrl: true,
+        showOnRetail: true,
+        showOnWholesale: true,
         _count: {
           select: { products: { where: { isActive: true, wholesalePrice: { gt: 0 } } } },
         },
@@ -56,18 +58,15 @@ router.get('/categories', async (req, res, next) => {
     });
     return sendSuccess(
       res,
-      categories.map((c) => ({
-        id: c.id,
-        name: c.name,
-        slug: c.slug,
-        productCount: c._count?.products || 0,
-      })),
+      categories.map(toWholesaleCategory),
       'Wholesale categories retrieved'
     );
   } catch (err) {
     next(err);
   }
-});
+};
+
+router.get('/categories', createWholesaleCategoriesHandler());
 
 // Current user's application status
 router.get('/status', wholesaleCtrl.getWholesaleStatus);
