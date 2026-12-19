@@ -8,12 +8,40 @@ const ALLOWED_UPLOAD_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'i
 const ALLOWED_UPLOAD_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 const MAX_UPLOAD_SIZE = 5 * 1024 * 1024;
 
+const normalizeUploadFiles = (input, context) => {
+  if (Array.isArray(input)) return input;
+  if (typeof FileList !== 'undefined' && input instanceof FileList) return Array.from(input);
+  if (typeof File !== 'undefined' && input instanceof File) return [input];
+  throw new TypeError(`${context} upload expects a File, FileList, or array of Files.`);
+};
+
 const getUploadSignatures = async (kind, files) => {
+  if (!Array.isArray(files)) {
+    throw new TypeError(`Signature request for ${kind} requires an array of Files.`);
+  }
+  if (import.meta.env.DEV) {
+    console.debug('[image-upload] Signature argument type', kind, 'Array', files.length);
+    console.debug('[image-upload] Signature request', { kind, count: files.length });
+  }
   const response = await api.post('/admin/uploads/signatures', {
     kind,
     files: files.map((file) => ({ name: file.name, type: file.type, size: file.size })),
   });
-  return response.data.data;
+  const signing = response.data?.data;
+  if (!signing || !['local', 'cloudinary'].includes(signing.storage)) {
+    throw new Error('Upload signatures response did not include a supported storage mode.');
+  }
+  if (signing.storage === 'cloudinary' && (!Array.isArray(signing.uploads) || signing.uploads.length !== files.length)) {
+    throw new Error(`Upload signatures response contains ${signing.uploads?.length || 0} upload(s) for ${files.length} file(s).`);
+  }
+  if (import.meta.env.DEV) {
+    console.debug('[image-upload] Signature response', {
+      kind,
+      storage: signing.storage,
+      count: signing.storage === 'cloudinary' ? signing.uploads.length : 0,
+    });
+  }
+  return signing;
 };
 
 const validateUploadFiles = (files, maximumCount) => {
@@ -33,8 +61,13 @@ const validateUploadFiles = (files, maximumCount) => {
 };
 
 const uploadFilesDirectOrLocally = async (kind, files, onUploadProgress, localUpload) => {
-  const signing = await getUploadSignatures(kind, files.length);
-  if (signing.storage === 'local') return localUpload();
+  if (!Array.isArray(files)) throw new TypeError(`${kind} upload requires an array of Files.`);
+  const signing = await getUploadSignatures(kind, files);
+  if (signing.storage === 'local') {
+    if (import.meta.env.DEV) console.debug('[image-upload] Local fallback started', { kind, count: files.length });
+    return localUpload();
+  }
+  if (import.meta.env.DEV) console.debug('[image-upload] Cloudinary upload started', { kind, count: files.length });
   const uploads = await Promise.all(
     files.map((file, index) =>
       uploadSignedFileToCloudinary(file, signing.uploads[index], onUploadProgress)
@@ -66,7 +99,7 @@ export const createProduct = async (data) => {
 };
 
 export const uploadProductImages = async (files, onUploadProgress) => {
-  const selectedFiles = Array.from(files);
+  const selectedFiles = normalizeUploadFiles(files, 'Product');
   validateUploadFiles(selectedFiles, 6);
   const images = await uploadFilesDirectOrLocally('products', selectedFiles, onUploadProgress, async () => {
     const formData = new FormData();
@@ -80,8 +113,10 @@ export const uploadProductImages = async (files, onUploadProgress) => {
   return { success: true, message: 'Product images uploaded successfully', data: { images } };
 };
 
-export const uploadCategoryImage = async (file, onUploadProgress) => {
-  validateUploadFiles([file], 1);
+export const uploadCategoryImage = async (fileInput, onUploadProgress) => {
+  const selectedFiles = normalizeUploadFiles(fileInput, 'Category');
+  validateUploadFiles(selectedFiles, 1);
+  const [file] = selectedFiles;
   const [image] = await uploadFilesDirectOrLocally('categories', [file], onUploadProgress, async () => {
     const formData = new FormData();
     formData.append('image', file);
@@ -94,8 +129,10 @@ export const uploadCategoryImage = async (file, onUploadProgress) => {
   return { success: true, message: 'Category image uploaded successfully', data: image };
 };
 
-export const uploadBannerImage = async (file, onUploadProgress) => {
-  validateUploadFiles([file], 1);
+export const uploadBannerImage = async (fileInput, onUploadProgress) => {
+  const selectedFiles = normalizeUploadFiles(fileInput, 'Banner');
+  validateUploadFiles(selectedFiles, 1);
+  const [file] = selectedFiles;
   const [image] = await uploadFilesDirectOrLocally('banners', [file], onUploadProgress, async () => {
     const formData = new FormData();
     formData.append('image', file);

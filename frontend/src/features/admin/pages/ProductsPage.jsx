@@ -1,7 +1,7 @@
 // frontend/src/features/admin/pages/ProductsPage.jsx
 // Complete Product Management: listing, search, category filter, Add/Edit modal, image management, variants builder.
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   Package,
   Plus,
@@ -72,6 +72,7 @@ export default function ProductsPage() {
   const [uploadingImages, setUploadingImages] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadError, setUploadError] = useState('');
+  const previewUrlsRef = useRef(new Set());
   const [selectedSizes, setSelectedSizes] = useState(['M', 'L']);
   const [selectedColors, setSelectedColors] = useState(['Black']);
   const [customSizeInput, setCustomSizeInput] = useState('');
@@ -114,6 +115,30 @@ export default function ProductsPage() {
     ],
   });
   const [formErrors, setFormErrors] = useState({});
+
+  useEffect(() => {
+    const activePreviewUrls = new Set(formData.images.map((image) => image.previewUrl).filter(Boolean));
+    for (const url of previewUrlsRef.current) {
+      if (!activePreviewUrls.has(url)) {
+        URL.revokeObjectURL(url);
+        previewUrlsRef.current.delete(url);
+      }
+    }
+  }, [formData.images]);
+
+  useEffect(() => () => {
+    for (const url of previewUrlsRef.current) URL.revokeObjectURL(url);
+    previewUrlsRef.current.clear();
+  }, []);
+
+  useEffect(() => {
+    if (!isFormModalOpen) {
+      setFormData((prev) => {
+        const images = prev.images.filter((image) => !image.previewUrl);
+        return images.length === prev.images.length ? prev : { ...prev, images };
+      });
+    }
+  }, [isFormModalOpen]);
 
   const computedBase = parseFloat(formData.basePrice) || 0;
   const computedRetailDisc = Math.min(100, Math.max(0, parseFloat(formData.retailDiscountPct) || 0));
@@ -284,6 +309,28 @@ export default function ProductsPage() {
       }
     }
 
+    if (import.meta.env.DEV) {
+      console.debug('[product-image-upload] Files selected', files.map(({ name, type, size }) => ({ name, type, size })));
+    }
+    const previewImages = files.map((file) => {
+      const previewUrl = URL.createObjectURL(file);
+      previewUrlsRef.current.add(previewUrl);
+      return { url: previewUrl, previewUrl, isPrimary: false };
+    });
+    setFormData((prev) => {
+      const hasPrimary = prev.images.some((image) => image.isPrimary);
+      return {
+        ...prev,
+        images: [
+          ...prev.images,
+          ...previewImages.map((image, index) => ({
+            ...image,
+            isPrimary: !hasPrimary && index === 0,
+          })),
+        ],
+      };
+    });
+
     setUploadingImages(true);
     setUploadProgress(10);
     try {
@@ -293,17 +340,26 @@ export default function ProductsPage() {
         }
       });
       const uploaded = res.data?.images || [];
+      if (uploaded.length !== previewImages.length || uploaded.some((image) => !image?.url)) {
+        throw new Error(`Upload returned ${uploaded.length} image URL(s) for ${previewImages.length} selected file(s).`);
+      }
       setFormData((prev) => {
-        const hasPrimary = prev.images.some((i) => i.isPrimary);
-        const appended = uploaded.map((img, idx) => ({
-          url: img.url,
-          isPrimary: !hasPrimary && idx === 0,
-        }));
-        return { ...prev, images: [...prev.images, ...appended] };
+        return {
+          ...prev,
+          images: prev.images.map((image) => {
+            const index = previewImages.findIndex((preview) => preview.previewUrl === image.previewUrl);
+            if (index < 0) return image;
+            const { previewUrl, ...savedImage } = image;
+            return { ...savedImage, url: uploaded[index].url };
+          }),
+        };
       });
       setUploadProgress(100);
+      if (import.meta.env.DEV) console.debug('[product-image-upload] Preview state updated', { count: uploaded.length, secureUrlsReceived: uploaded.length });
     } catch (err) {
-      setUploadError(err.response?.data?.message || 'Image upload failed. Please try again.');
+      const message = err.response?.data?.message || err.message || 'Image upload failed.';
+      setUploadError(message);
+      if (import.meta.env.DEV) console.error('[product-image-upload] Upload failed', { status: err.response?.status || null, message, stack: err.stack });
     } finally {
       setUploadingImages(false);
     }
@@ -324,6 +380,18 @@ export default function ProductsPage() {
       return;
     }
 
+    const previewUrl = URL.createObjectURL(file);
+    previewUrlsRef.current.add(previewUrl);
+    setFormData((prev) => ({
+      ...prev,
+      images: prev.images.map((image, imageIndex) =>
+        imageIndex === index ? { ...image, url: previewUrl, previewUrl } : image
+      ),
+    }));
+    if (import.meta.env.DEV) {
+      console.debug('[product-image-upload] Replacement file selected', { name: file.name, type: file.type, size: file.size });
+    }
+
     setUploadingImages(true);
     setUploadProgress(15);
     try {
@@ -333,17 +401,24 @@ export default function ProductsPage() {
         }
       });
       const uploaded = res.data?.images?.[0];
-      if (uploaded?.url) {
-        setFormData((prev) => ({
-          ...prev,
-          images: prev.images.map((img, i) =>
-            i === index ? { ...img, url: uploaded.url } : img
-          ),
-        }));
+      if (!uploaded?.url) throw new Error('Upload response did not contain an image URL.');
+      setFormData((prev) => ({
+        ...prev,
+        images: prev.images.map((image, imageIndex) => {
+          if (imageIndex !== index) return image;
+          const savedImage = { ...image };
+          delete savedImage.previewUrl;
+          return { ...savedImage, url: uploaded.url };
+        }),
+      }));
+      if (import.meta.env.DEV) {
+        console.debug('[product-image-upload] Replacement URL stored in form state', { secureUrlReceived: true });
       }
       setUploadProgress(100);
     } catch (err) {
-      setUploadError(err.response?.data?.message || 'Failed to replace image.');
+      const message = err.response?.data?.message || err.message || 'Failed to replace image.';
+      setUploadError(message);
+      if (import.meta.env.DEV) console.error('[product-image-upload] Replacement failed', { status: err.response?.status || null, message, stack: err.stack });
     } finally {
       setUploadingImages(false);
     }
@@ -458,6 +533,11 @@ export default function ProductsPage() {
     if (actionLoading) return;
     setModalError('');
 
+    if (formData.images.some((image) => image.previewUrl)) {
+      setModalError('An image is still waiting for upload. Retry the upload before saving this product.');
+      return;
+    }
+
     const errs = {};
     const baseNum = parseFloat(formData.basePrice);
     const rDiscNum = parseFloat(formData.retailDiscountPct || 0);
@@ -484,6 +564,7 @@ export default function ProductsPage() {
 
     setActionLoading(true);
     try {
+      if (import.meta.env.DEV) console.debug('[product-save] Request started', { mode: isEditMode ? 'update' : 'create', imageCount: formData.images.length });
       const payload = {
         name: formData.name.trim(),
         categoryId: parseInt(formData.categoryId, 10),
@@ -554,11 +635,13 @@ export default function ProductsPage() {
         await createProduct(payload);
         setFeedback({ type: 'success', message: `Product "${formData.name}" published successfully.` });
       }
+      if (import.meta.env.DEV) console.debug('[product-save] Request succeeded', { mode: isEditMode ? 'update' : 'create', imageCount: payload.images.length });
 
       setIsFormModalOpen(false);
       await fetchData(pagination.page);
     } catch (err) {
-      const msg = err.response?.data?.message || 'Failed to save product';
+      const msg = err.response?.data?.message || err.message || 'Failed to save product';
+      if (import.meta.env.DEV) console.error('[product-save] Request failed', { status: err.response?.status || null, message: msg, stack: err.stack });
       setModalError(msg);
       setFeedback({ type: 'error', message: msg });
     } finally {

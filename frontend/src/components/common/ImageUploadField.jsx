@@ -1,7 +1,7 @@
 // frontend/src/components/common/ImageUploadField.jsx
 // Reusable single-image upload component with preview, replace, remove, progress, and validation.
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Upload, RefreshCw, X, Image as ImageIcon, CheckCircle2 } from 'lucide-react';
 import Alert from './Alert.jsx';
 
@@ -20,6 +20,18 @@ export default function ImageUploadField({
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const [localPreview, setLocalPreview] = useState('');
+  const previewRef = useRef('');
+
+  const clearLocalPreview = () => {
+    if (previewRef.current) URL.revokeObjectURL(previewRef.current);
+    previewRef.current = '';
+    setLocalPreview('');
+  };
+
+  useEffect(() => () => {
+    if (previewRef.current) URL.revokeObjectURL(previewRef.current);
+  }, []);
 
   const handleFileChange = async (e) => {
     const file = e.target.files?.[0];
@@ -38,9 +50,18 @@ export default function ImageUploadField({
       return;
     }
 
+    if (import.meta.env.DEV) {
+      console.debug('[image-upload] File selected', { label, name: file.name, type: file.type, size: file.size });
+    }
+    clearLocalPreview();
+    const previewUrl = URL.createObjectURL(file);
+    previewRef.current = previewUrl;
+    setLocalPreview(previewUrl);
+
     setUploading(true);
     setProgress(15);
     try {
+      if (import.meta.env.DEV) console.debug('[image-upload] Upload started', { label });
       const url = await onUploadFile(file, (evt) => {
         if (evt.total) {
           setProgress(Math.min(95, Math.round((evt.loaded / evt.total) * 100)));
@@ -48,9 +69,15 @@ export default function ImageUploadField({
       });
       setProgress(100);
       onChange(url);
+      clearLocalPreview();
       setSuccessMsg('Image uploaded successfully.');
+      if (import.meta.env.DEV) console.debug('[image-upload] Upload completed', { label, secureUrlReceived: Boolean(url) });
     } catch (err) {
-      setError(err.response?.data?.message || err.message || 'Image upload failed.');
+      const message = err.response?.data?.message || err.message || 'Image upload failed.';
+      setError(message);
+      if (import.meta.env.DEV) {
+        console.error('[image-upload] Upload failed', { label, status: err.response?.status || null, message, stack: err.stack });
+      }
     } finally {
       setUploading(false);
     }
@@ -70,9 +97,9 @@ export default function ImageUploadField({
           onClick={() => fileInputRef.current?.click()}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition"
         >
-          {value ? <RefreshCw size={13} /> : <Upload size={13} />}
+          {(value || localPreview) ? <RefreshCw size={13} /> : <Upload size={13} />}
           <span>
-            {uploading ? `Uploading (${progress}%)` : value ? 'Replace Image' : 'Upload Image'}
+            {uploading ? `Uploading (${progress}%)` : (value || localPreview) ? 'Replace Image' : 'Upload Image'}
           </span>
         </button>
 
@@ -102,13 +129,14 @@ export default function ImageUploadField({
         </div>
       )}
 
-      {value ? (
+      {(localPreview || value) ? (
         <div className="relative w-full h-36 rounded-xl overflow-hidden border border-gray-200 bg-gray-50">
-          <img src={value} alt={label} className="w-full h-full object-cover" />
+          <img src={localPreview || value} alt={label} className="w-full h-full object-cover" />
           <button
             type="button"
             onClick={() => {
-              onChange('');
+              if (localPreview) clearLocalPreview();
+              else onChange('');
               setSuccessMsg('');
             }}
             title="Remove image"

@@ -20,6 +20,15 @@ export const uploadSignedFileToCloudinary = (file, uploadParams, onUploadProgres
       'POST',
       `https://api.cloudinary.com/v1_1/${uploadParams.cloudName}/image/upload`
     );
+    xhr.timeout = 120000;
+    if (import.meta.env.DEV) {
+      console.debug('[cloudinary-upload] Request started', {
+        name: file.name,
+        type: file.type,
+        size: file.size,
+        cloudName: uploadParams.cloudName,
+      });
+    }
     xhr.upload.addEventListener('progress', (event) => {
       if (onUploadProgress && event.lengthComputable) onUploadProgress(event);
     });
@@ -28,13 +37,18 @@ export const uploadSignedFileToCloudinary = (file, uploadParams, onUploadProgres
       try {
         response = JSON.parse(xhr.responseText);
       } catch {
-        rejectWithMessage('Cloudinary returned an invalid upload response.');
+        const message = `Cloudinary returned a non-JSON response (HTTP ${xhr.status}).`;
+        if (import.meta.env.DEV) console.error('[cloudinary-upload] Invalid response', { status: xhr.status });
+        rejectWithMessage(message);
         return;
       }
       if (xhr.status < 200 || xhr.status >= 300 || !response.secure_url) {
-        rejectWithMessage(response.error?.message || 'Cloudinary image upload failed.');
+        const message = response.error?.message || `Cloudinary upload failed with HTTP ${xhr.status}.`;
+        if (import.meta.env.DEV) console.error('[cloudinary-upload] Response failed', { status: xhr.status, message });
+        rejectWithMessage(message);
         return;
       }
+      if (import.meta.env.DEV) console.debug('[cloudinary-upload] Response succeeded', { status: xhr.status, secureUrlReceived: Boolean(response.secure_url) });
       resolve({
         url: response.secure_url,
         filename: file.name,
@@ -44,6 +58,12 @@ export const uploadSignedFileToCloudinary = (file, uploadParams, onUploadProgres
         storage: 'cloudinary',
       });
     });
-    xhr.addEventListener('error', () => rejectWithMessage('Could not reach Cloudinary. Please try again.'));
+    xhr.addEventListener('error', () => {
+      const message = 'Network error contacting Cloudinary. Check the browser network connection and blocked-request details.';
+      if (import.meta.env.DEV) console.error('[cloudinary-upload] Network error', { message });
+      rejectWithMessage(message);
+    });
+    xhr.addEventListener('timeout', () => rejectWithMessage('Cloudinary upload timed out after 120 seconds.'));
+    xhr.addEventListener('abort', () => rejectWithMessage('Cloudinary upload was cancelled.'));
     xhr.send(formData);
   });

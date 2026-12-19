@@ -577,15 +577,22 @@ export default function WholesaleShopPage() {
                         className="group block bg-white border border-gray-200 rounded-2xl overflow-hidden text-left hover:border-primary-400 hover:shadow-md transition"
                       >
                         <div className="aspect-[4/3] bg-primary-50 overflow-hidden">
-                          <img
-                            src={
-                              cat.imageUrl ||
-                              'https://images.unsplash.com/photo-1515488042361-ee00e0ddd4e4?w=500&auto=format&fit=crop&q=80'
-                            }
-                            alt={cat.name}
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                            loading="lazy"
-                          />
+                          {typeof cat.imageUrl === 'string' && cat.imageUrl.trim() ? (
+                            <img
+                              src={cat.imageUrl.trim()}
+                              alt={cat.name}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              loading="lazy"
+                            />
+                          ) : (
+                            <div
+                              role="img"
+                              aria-label={`${cat.name}: no category image`}
+                              className="w-full h-full flex items-center justify-center bg-gray-100 text-gray-400"
+                            >
+                              <span className="text-[11px] font-medium">No category image</span>
+                            </div>
+                          )}
                         </div>
                         <div className="p-3">
                           <span className="text-xs font-bold text-gray-900 group-hover:text-primary-600 line-clamp-1">
