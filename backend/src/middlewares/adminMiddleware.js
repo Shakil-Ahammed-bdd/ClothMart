@@ -20,6 +20,43 @@ export const adminOnly = (req, res, next) => {
   next();
 };
 
+const getConfiguredSuperAdminEmail = () =>
+  String(process.env.SUPER_ADMIN_EMAIL || process.env.ADMIN_EMAIL || '')
+    .trim()
+    .toLowerCase();
+
+const hasConfiguredSuperAdminPassword = () =>
+  String(process.env.SUPER_ADMIN_PASSWORD || process.env.ADMIN_PASSWORD || '').trim().length > 0;
+
+/**
+ * Single source of truth for Finance / Super Admin ownership.
+ * Strictly compares the authenticated user's email against the backend .env configuration.
+ * Fails closed when env email or password is missing.
+ * Database `isSuperAdmin` alone NEVER grants access.
+ */
+export const isEnvSuperAdmin = (user) => {
+  if (!user || user.role !== 'ADMIN') return false;
+  const configuredEmail = getConfiguredSuperAdminEmail();
+  if (!configuredEmail || !hasConfiguredSuperAdminPassword()) return false;
+  const userEmail = String(user.email || '').trim().toLowerCase();
+  return Boolean(userEmail) && userEmail === configuredEmail;
+};
+
+/**
+ * superAdminOnly – strictly allow the configured backend .env owner ONLY.
+ * Regular Admins (even with DB isSuperAdmin=true), Staff, Wholesale, and Customers receive 403.
+ */
+export const superAdminOnly = (req, res, next) => {
+  if (!isEnvSuperAdmin(req.user)) {
+    return sendError(
+      res,
+      'Access denied. Business Finance & Investment is restricted to the configured Super Admin owner.',
+      403
+    );
+  }
+  next();
+};
+
 /**
  * wholesaleOrAdmin – allow WHOLESALE_CUSTOMER or ADMIN.
  * Used for endpoints that wholesale customers and admins share.

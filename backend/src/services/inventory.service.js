@@ -3,6 +3,95 @@
 
 import prisma from '../config/prismaClient.js';
 import { SAMPLE_RETAIL_PRODUCTS } from './product.service.js';
+import { getActiveReservedByVariantIds } from './reservation.service.js';
+
+export const LOW_STOCK_THRESHOLD = 10;
+
+const getVisibilityLabel = (product) => {
+  const retail = product?.showOnRetail !== false;
+  const wholesale = product?.showOnWholesale !== false;
+  if (retail && wholesale) return 'Both';
+  if (retail) return 'Retail';
+  if (wholesale) return 'Wholesale';
+  return 'Hidden';
+};
+
+/**
+ * Single source of truth for Low Stock Alerts across Dashboard & Inventory.
+ * Uses physical stock minus active (unexpired) reservations.
+ */
+export const getLowStockVariantsSummary = async (threshold = LOW_STOCK_THRESHOLD) => {
+  const lowStockThreshold = Number.isFinite(parseInt(threshold, 10))
+    ? Math.max(0, parseInt(threshold, 10))
+    : LOW_STOCK_THRESHOLD;
+
+  const variants = await prisma.productVariant.findMany({
+    where: {
+      product: { isActive: true },
+    },
+    orderBy: [{ stock: 'asc' }, { id: 'asc' }],
+    include: {
+      product: {
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          showOnRetail: true,
+          showOnWholesale: true,
+          category: { select: { id: true, name: true } },
+          retailPrice: true,
+          wholesalePrice: true,
+          images: { orderBy: { isPrimary: 'desc' }, take: 1 },
+        },
+      },
+    },
+  });
+
+  const reservedMap = await getActiveReservedByVariantIds(variants.map((v) => v.id));
+
+  const alerts = [];
+  for (const v of variants) {
+    const physicalStock = Number(v.stock || 0);
+    const reservedStock = Number(reservedMap.get(v.id) || 0);
+    const availableStock = Math.max(0, physicalStock - reservedStock);
+
+    if (availableStock <= lowStockThreshold) {
+      alerts.push({
+        id: v.id,
+        variantId: v.id,
+        productId: v.productId,
+        productName: v.product?.name || 'Unnamed Product',
+        productSlug: v.product?.slug || '',
+        categoryName: v.product?.category?.name || 'Uncategorized',
+        imageUrl: v.product?.images?.[0]?.url || '',
+        sku: v.sku || null,
+        size: v.size,
+        color: v.color,
+        stock: availableStock,
+        physicalStock,
+        reservedStock,
+        availableStock,
+        threshold: lowStockThreshold,
+        isLowStock: true,
+        isOutOfStock: availableStock <= 0,
+        status: availableStock <= 0 ? 'OUT_OF_STOCK' : 'LOW_STOCK',
+        showOnRetail: v.product?.showOnRetail !== false,
+        showOnWholesale: v.product?.showOnWholesale !== false,
+        visibility: getVisibilityLabel(v.product),
+        retailPrice: Number(v.product?.retailPrice || 0),
+        wholesalePrice: Number(v.product?.wholesalePrice || 0),
+      });
+    }
+  }
+
+  alerts.sort((a, b) => a.availableStock - b.availableStock || a.id - b.id);
+
+  return {
+    count: alerts.length,
+    threshold: lowStockThreshold,
+    alerts,
+  };
+};
 
 // In-memory fallback for offline/development environment
 const fallbackAdjustments = [];
@@ -39,7 +128,9 @@ export const getInventory = async ({
   const pageNum = Math.max(1, parseInt(page, 10) || 1);
   const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
   const skip = (pageNum - 1) * limitNum;
-  const lowStockThreshold = parseInt(threshold, 10) || 10;
+  const lowStockThreshold = Number.isFinite(parseInt(threshold, 10))
+    ? Math.max(0, parseInt(threshold, 10))
+    : LOW_STOCK_THRESHOLD;
 
   try {
     const where = {};
@@ -56,10 +147,6 @@ export const getInventory = async ({
       where.color = { equals: color, mode: 'insensitive' };
     }
 
-    if (lowStockOnly === true || lowStockOnly === 'true') {
-      where.stock = { lte: lowStockThreshold };
-    }
-
     if (search) {
       where.OR = [
         { sku: { contains: search, mode: 'insensitive' } },
@@ -69,11 +156,11 @@ export const getInventory = async ({
       ];
     }
 
-    const [variants, total, totalLowStock] = await Promise.all([
+    const isLowStockFilter = lowStockOnly === true || lowStockOnly === 'true';
+
+    const [allMatchingVariants, lowStockSummary] = await Promise.all([
       prisma.productVariant.findMany({
         where,
-        skip,
-        take: limitNum,
         orderBy: [{ stock: 'asc' }, { id: 'asc' }],
         include: {
           product: {
@@ -81,41 +168,66 @@ export const getInventory = async ({
               id: true,
               name: true,
               slug: true,
+              isActive: true,
+              showOnRetail: true,
+              showOnWholesale: true,
               category: { select: { id: true, name: true } },
               retailPrice: true,
               wholesalePrice: true,
-              images: { where: { isPrimary: true }, take: 1 },
+              images: { orderBy: { isPrimary: 'desc' }, take: 1 },
             },
           },
         },
       }),
-      prisma.productVariant.count({ where }),
-      prisma.productVariant.count({ where: { stock: { lte: lowStockThreshold } } }),
+      getLowStockVariantsSummary(lowStockThreshold),
     ]);
 
-    const formattedVariants = variants.map((v) => ({
-      id: v.id,
-      productId: v.productId,
-      productName: v.product?.name,
-      productSlug: v.product?.slug,
-      categoryName: v.product?.category?.name,
-      imageUrl: v.product?.images?.[0]?.url || '',
-      sku: v.sku,
-      size: v.size,
-      color: v.color,
-      stock: v.stock,
-      retailPrice: Number(v.product?.retailPrice || 0),
-      wholesalePrice: Number(v.product?.wholesalePrice || 0),
-      isLowStock: v.stock <= lowStockThreshold,
-      isOutOfStock: v.stock <= 0,
-    }));
+    const reservedMap = await getActiveReservedByVariantIds(allMatchingVariants.map((v) => v.id));
+
+    let formattedAll = allMatchingVariants.map((v) => {
+      const physicalStock = Number(v.stock || 0);
+      const reservedStock = Number(reservedMap.get(v.id) || 0);
+      const availableStock = Math.max(0, physicalStock - reservedStock);
+      return {
+        id: v.id,
+        productId: v.productId,
+        productName: v.product?.name,
+        productSlug: v.product?.slug,
+        categoryName: v.product?.category?.name,
+        imageUrl: v.product?.images?.[0]?.url || '',
+        sku: v.sku,
+        size: v.size,
+        color: v.color,
+        stock: physicalStock,
+        physicalStock,
+        reservedStock,
+        availableStock,
+        threshold: lowStockThreshold,
+        retailPrice: Number(v.product?.retailPrice || 0),
+        wholesalePrice: Number(v.product?.wholesalePrice || 0),
+        showOnRetail: v.product?.showOnRetail !== false,
+        showOnWholesale: v.product?.showOnWholesale !== false,
+        visibility: getVisibilityLabel(v.product),
+        isLowStock: availableStock <= lowStockThreshold,
+        isOutOfStock: availableStock <= 0,
+      };
+    });
+
+    if (isLowStockFilter) {
+      formattedAll = formattedAll.filter((v) => v.availableStock <= lowStockThreshold);
+    }
+
+    formattedAll.sort((a, b) => a.availableStock - b.availableStock || a.id - b.id);
+
+    const total = formattedAll.length;
+    const formattedVariants = formattedAll.slice(skip, skip + limitNum);
 
     return {
       variants: formattedVariants,
       metrics: {
-        totalVariants: total,
-        totalLowStock,
-        threshold: lowStockThreshold,
+        totalVariants: allMatchingVariants.length,
+        totalLowStock: lowStockSummary.count,
+        threshold: lowStockSummary.threshold,
       },
       pagination: {
         total,

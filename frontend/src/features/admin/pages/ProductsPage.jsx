@@ -30,6 +30,7 @@ import Modal from '../../../components/common/Modal.jsx';
 import Input from '../../../components/common/Input.jsx';
 import Alert from '../../../components/common/Alert.jsx';
 import Loader from '../../../components/common/Loader.jsx';
+import UniversalImageEditor from '../../../components/common/UniversalImageEditor.jsx';
 import { formatPrice } from '../../../utils/formatters.js';
 import { PRODUCT_IMAGE_PLACEHOLDER } from '../../../utils/productImage.js';
 
@@ -47,6 +48,15 @@ const STANDARD_COLORS = [
 ];
 const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
 const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
+
+const getVisibilityLabel = (item) => {
+  const retail = item?.showOnRetail !== false;
+  const wholesale = item?.showOnWholesale !== false;
+  if (retail && wholesale) return 'Both';
+  if (retail) return 'Retail';
+  if (wholesale) return 'Wholesale';
+  return 'Hidden';
+};
 
 export default function ProductsPage() {
   const [products, setProducts] = useState([]);
@@ -72,6 +82,7 @@ export default function ProductsPage() {
   const [uploadingImages, setUploadingImages] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadError, setUploadError] = useState('');
+  const [editorQueue, setEditorQueue] = useState({ files: [], index: 0, replaceIndex: null });
   const previewUrlsRef = useRef(new Set());
   const [selectedSizes, setSelectedSizes] = useState(['M', 'L']);
   const [selectedColors, setSelectedColors] = useState(['Black']);
@@ -88,6 +99,8 @@ export default function ProductsPage() {
     wholesaleDiscountPct: '25',
     moq: '20',
     isActive: true,
+    showOnRetail: true,
+    showOnWholesale: true,
     isFeatured: false,
     isNewArrival: true,
     isBestSeller: false,
@@ -158,7 +171,7 @@ export default function ProductsPage() {
           page,
           limit: 10,
         }),
-        getAdminCategories(),
+        getAdminCategories({ limit: 100 }),
       ]);
       setProducts(prodRes.data.products || []);
       setPagination(prodRes.data.pagination || { page: 1, totalPages: 1, total: 0 });
@@ -189,12 +202,14 @@ export default function ProductsPage() {
     setSelectedColors(['Black']);
     setFormData({
       name: '',
-      categoryId: categories[0]?.id || '1',
+      categoryId: categories[0]?.id || '',
       basePrice: '',
       retailDiscountPct: '0',
       wholesaleDiscountPct: '25',
       moq: '20',
       isActive: true,
+      showOnRetail: true,
+      showOnWholesale: true,
       isFeatured: false,
       isNewArrival: true,
       isBestSeller: false,
@@ -261,6 +276,8 @@ export default function ProductsPage() {
       wholesaleDiscountPct: String(wDiscVal),
       moq: String(prod.moq || 1),
       isActive: prod.isActive !== undefined ? Boolean(prod.isActive) : true,
+      showOnRetail: prod.showOnRetail !== false,
+      showOnWholesale: prod.showOnWholesale !== false,
       isFeatured: Boolean(prod.isFeatured),
       isNewArrival: Boolean(prod.isNewArrival),
       isBestSeller: Boolean(prod.isBestSeller),
@@ -292,6 +309,40 @@ export default function ProductsPage() {
     setIsFormModalOpen(true);
   };
 
+  const uploadSingleEditedProductImage = async (editedFile, replaceIndex = null) => {
+    setUploadingImages(true);
+    setUploadProgress(15);
+    setUploadError('');
+    try {
+      const res = await uploadProductImages([editedFile], (evt) => {
+        if (evt.total) {
+          setUploadProgress(Math.min(95, Math.round((evt.loaded / evt.total) * 100)));
+        }
+      });
+      const uploaded = res.data?.images?.[0];
+      if (!uploaded?.url) throw new Error('Upload response did not contain an image URL.');
+      setFormData((prev) => {
+        if (replaceIndex !== null && replaceIndex >= 0) {
+          return {
+            ...prev,
+            images: prev.images.map((img, i) => (i === replaceIndex ? { ...img, url: uploaded.url } : img)),
+          };
+        }
+        const hasPrimary = prev.images.some((img) => img.isPrimary);
+        return {
+          ...prev,
+          images: [...prev.images, { url: uploaded.url, isPrimary: !hasPrimary }],
+        };
+      });
+      setUploadProgress(100);
+    } catch (err) {
+      const message = err.response?.data?.message || err.message || 'Image upload failed.';
+      setUploadError(message);
+    } finally {
+      setUploadingImages(false);
+    }
+  };
+
   const handleImageFilesSelected = async (e) => {
     const files = Array.from(e.target.files || []);
     e.target.value = '';
@@ -309,60 +360,8 @@ export default function ProductsPage() {
       }
     }
 
-    if (import.meta.env.DEV) {
-      console.debug('[product-image-upload] Files selected', files.map(({ name, type, size }) => ({ name, type, size })));
-    }
-    const previewImages = files.map((file) => {
-      const previewUrl = URL.createObjectURL(file);
-      previewUrlsRef.current.add(previewUrl);
-      return { url: previewUrl, previewUrl, isPrimary: false };
-    });
-    setFormData((prev) => {
-      const hasPrimary = prev.images.some((image) => image.isPrimary);
-      return {
-        ...prev,
-        images: [
-          ...prev.images,
-          ...previewImages.map((image, index) => ({
-            ...image,
-            isPrimary: !hasPrimary && index === 0,
-          })),
-        ],
-      };
-    });
-
-    setUploadingImages(true);
-    setUploadProgress(10);
-    try {
-      const res = await uploadProductImages(files, (evt) => {
-        if (evt.total) {
-          setUploadProgress(Math.min(95, Math.round((evt.loaded / evt.total) * 100)));
-        }
-      });
-      const uploaded = res.data?.images || [];
-      if (uploaded.length !== previewImages.length || uploaded.some((image) => !image?.url)) {
-        throw new Error(`Upload returned ${uploaded.length} image URL(s) for ${previewImages.length} selected file(s).`);
-      }
-      setFormData((prev) => {
-        return {
-          ...prev,
-          images: prev.images.map((image) => {
-            const index = previewImages.findIndex((preview) => preview.previewUrl === image.previewUrl);
-            if (index < 0) return image;
-            const { previewUrl, ...savedImage } = image;
-            return { ...savedImage, url: uploaded[index].url };
-          }),
-        };
-      });
-      setUploadProgress(100);
-      if (import.meta.env.DEV) console.debug('[product-image-upload] Preview state updated', { count: uploaded.length, secureUrlsReceived: uploaded.length });
-    } catch (err) {
-      const message = err.response?.data?.message || err.message || 'Image upload failed.';
-      setUploadError(message);
-      if (import.meta.env.DEV) console.error('[product-image-upload] Upload failed', { status: err.response?.status || null, message, stack: err.stack });
-    } finally {
-      setUploadingImages(false);
-    }
+    // Open Universal Image Editor for each selected image sequentially
+    setEditorQueue({ files, index: 0, replaceIndex: null });
   };
 
   const handleReplaceSingleImage = async (index, e) => {
@@ -380,47 +379,20 @@ export default function ProductsPage() {
       return;
     }
 
-    const previewUrl = URL.createObjectURL(file);
-    previewUrlsRef.current.add(previewUrl);
-    setFormData((prev) => ({
-      ...prev,
-      images: prev.images.map((image, imageIndex) =>
-        imageIndex === index ? { ...image, url: previewUrl, previewUrl } : image
-      ),
-    }));
-    if (import.meta.env.DEV) {
-      console.debug('[product-image-upload] Replacement file selected', { name: file.name, type: file.type, size: file.size });
-    }
+    setEditorQueue({ files: [file], index: 0, replaceIndex: index });
+  };
 
-    setUploadingImages(true);
-    setUploadProgress(15);
-    try {
-      const res = await uploadProductImages([file], (evt) => {
-        if (evt.total) {
-          setUploadProgress(Math.min(95, Math.round((evt.loaded / evt.total) * 100)));
-        }
-      });
-      const uploaded = res.data?.images?.[0];
-      if (!uploaded?.url) throw new Error('Upload response did not contain an image URL.');
-      setFormData((prev) => ({
-        ...prev,
-        images: prev.images.map((image, imageIndex) => {
-          if (imageIndex !== index) return image;
-          const savedImage = { ...image };
-          delete savedImage.previewUrl;
-          return { ...savedImage, url: uploaded.url };
-        }),
-      }));
-      if (import.meta.env.DEV) {
-        console.debug('[product-image-upload] Replacement URL stored in form state', { secureUrlReceived: true });
-      }
-      setUploadProgress(100);
-    } catch (err) {
-      const message = err.response?.data?.message || err.message || 'Failed to replace image.';
-      setUploadError(message);
-      if (import.meta.env.DEV) console.error('[product-image-upload] Replacement failed', { status: err.response?.status || null, message, stack: err.stack });
-    } finally {
-      setUploadingImages(false);
+  const handleEditorCancel = () => {
+    setEditorQueue({ files: [], index: 0, replaceIndex: null });
+  };
+
+  const handleEditorApply = async (editedFile) => {
+    const { files, index, replaceIndex } = editorQueue;
+    await uploadSingleEditedProductImage(editedFile, replaceIndex);
+    if (index + 1 < files.length) {
+      setEditorQueue({ files, index: index + 1, replaceIndex: null });
+    } else {
+      setEditorQueue({ files: [], index: 0, replaceIndex: null });
     }
   };
 
@@ -555,6 +527,9 @@ export default function ProductsPage() {
     if (!formData.variants || formData.variants.length === 0) {
       errs.variants = 'At least one size/color variant is required';
     }
+    if (!formData.showOnRetail && !formData.showOnWholesale) {
+      errs.visibility = 'Select at least one storefront (Retail or Wholesale).';
+    }
 
     if (Object.keys(errs).length > 0) {
       setFormErrors(errs);
@@ -575,6 +550,8 @@ export default function ProductsPage() {
         wholesalePrice: computedWholesalePrice,
         moq: parseInt(formData.moq, 10) || 1,
         isActive: Boolean(formData.isActive),
+        showOnRetail: Boolean(formData.showOnRetail),
+        showOnWholesale: Boolean(formData.showOnWholesale),
         isFeatured: Boolean(formData.isFeatured),
         isNewArrival: Boolean(formData.isNewArrival),
         isBestSeller: Boolean(formData.isBestSeller),
@@ -653,12 +630,21 @@ export default function ProductsPage() {
     if (!selectedProduct) return;
     setActionLoading(true);
     try {
-      await deleteProduct(selectedProduct.id);
+      const deletedId = selectedProduct.id;
+      const deletedName = selectedProduct.name;
+      const res = await deleteProduct(deletedId);
       setIsDeleteModalOpen(false);
-      setFeedback({ type: 'success', message: `Product "${selectedProduct.name}" deleted.` });
-      fetchData(pagination.page);
+      setProducts((prev) => prev.filter((item) => item.id !== deletedId));
+      setFeedback({
+        type: 'success',
+        message: res?.message || `Product "${deletedName}" deleted successfully.`,
+      });
+      setSelectedProduct(null);
+      await fetchData(pagination.page);
     } catch (err) {
-      setFeedback({ type: 'error', message: err.response?.data?.message || 'Could not delete product' });
+      const msg = err.response?.data?.message || 'Could not delete product';
+      setIsDeleteModalOpen(false);
+      setFeedback({ type: 'error', message: msg });
     } finally {
       setActionLoading(false);
     }
@@ -761,6 +747,7 @@ export default function ProductsPage() {
                   <th className="py-3 px-4">Wholesale Price</th>
                   <th className="py-3 px-4">MOQ</th>
                   <th className="py-3 px-4">Total Stock</th>
+                  <th className="py-3 px-4">Visibility</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
@@ -819,6 +806,22 @@ export default function ProductsPage() {
                           }`}
                         >
                           {p.totalStock} units
+                        </span>
+                      </td>
+
+                      <td className="py-3 px-4">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                            p.showOnRetail !== false && p.showOnWholesale !== false
+                              ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                              : p.showOnRetail !== false
+                              ? 'bg-pink-50 text-pink-700 border border-pink-200'
+                              : p.showOnWholesale !== false
+                              ? 'bg-purple-50 text-purple-700 border border-purple-200'
+                              : 'bg-gray-100 text-gray-500'
+                          }`}
+                        >
+                          {getVisibilityLabel(p)}
                         </span>
                       </td>
 
@@ -923,6 +926,7 @@ export default function ProductsPage() {
                   className="input py-2 text-xs"
                   required
                 >
+                  <option value="">Select a category</option>
                   {categories.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
@@ -1279,7 +1283,71 @@ export default function ProductsPage() {
             </div>
           </div>
 
-          {/* 5. Product Status & Homepage Placement Badges */}
+          {/* 5. Storefront Visibility (Independent Retail & Wholesale Checkboxes) */}
+          <div className="p-4 rounded-2xl bg-pink-50/40 border border-pink-200/80 space-y-3">
+            <div>
+              <h4 className="font-bold text-gray-900 text-xs uppercase tracking-wider">
+                5. Storefront Visibility *
+              </h4>
+              <p className="text-[11px] text-gray-600 mt-0.5">
+                Choose where this product should appear. You can select Retail, Wholesale, or both.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label
+                className={`flex items-center gap-3 rounded-xl border px-3.5 py-3 cursor-pointer transition ${
+                  formData.showOnRetail
+                    ? 'bg-white border-pink-400 ring-2 ring-pink-200/70 text-gray-900'
+                    : 'bg-white/70 border-gray-200 text-gray-600 hover:border-gray-300'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={Boolean(formData.showOnRetail)}
+                  onChange={(e) => {
+                    setFormData((prev) => ({ ...prev, showOnRetail: e.target.checked }));
+                    if (formErrors.visibility) {
+                      setFormErrors((prev) => ({ ...prev, visibility: undefined }));
+                    }
+                  }}
+                  className="rounded text-pink-600 focus:ring-pink-500 h-4 w-4"
+                />
+                <div>
+                  <span className="text-xs font-bold block">Retail</span>
+                  <span className="text-[10px] text-gray-500">Visible on Retail storefront</span>
+                </div>
+              </label>
+
+              <label
+                className={`flex items-center gap-3 rounded-xl border px-3.5 py-3 cursor-pointer transition ${
+                  formData.showOnWholesale
+                    ? 'bg-white border-amber-400 ring-2 ring-amber-200/70 text-gray-900'
+                    : 'bg-white/70 border-gray-200 text-gray-600 hover:border-gray-300'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={Boolean(formData.showOnWholesale)}
+                  onChange={(e) => {
+                    setFormData((prev) => ({ ...prev, showOnWholesale: e.target.checked }));
+                    if (formErrors.visibility) {
+                      setFormErrors((prev) => ({ ...prev, visibility: undefined }));
+                    }
+                  }}
+                  className="rounded text-amber-600 focus:ring-amber-500 h-4 w-4"
+                />
+                <div>
+                  <span className="text-xs font-bold block">Wholesale</span>
+                  <span className="text-[10px] text-gray-500">Visible on Wholesale storefront</span>
+                </div>
+              </label>
+            </div>
+            {formErrors.visibility && (
+              <p className="text-xs font-semibold text-red-600">{formErrors.visibility}</p>
+            )}
+          </div>
+
+          {/* 6. Product Status & Homepage Placement Badges */}
           <div className="flex flex-wrap items-center gap-5 pt-1">
             <label className="inline-flex items-center gap-2 text-xs font-semibold text-gray-700 cursor-pointer">
               <input
@@ -1405,12 +1473,15 @@ export default function ProductsPage() {
             <div className="w-12 h-12 bg-red-100 text-red-600 rounded-2xl flex items-center justify-center mx-auto">
               <AlertTriangle size={26} />
             </div>
-            <div className="text-center">
+            <div className="text-center space-y-2">
               <h3 className="font-bold text-gray-900 text-base">
                 Delete "{selectedProduct.name}"?
               </h3>
-              <p className="text-xs text-gray-500 mt-1">
-                This action will remove the product and all associated variants. This action cannot be undone.
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-pink-50 text-pink-800 border border-pink-200">
+                Visibility: {getVisibilityLabel(selectedProduct)}
+              </div>
+              <p className="text-xs text-gray-500">
+                This will permanently remove the product, its images, and variants from the database and storefronts. Past order history and financial records will be safely preserved.
               </p>
             </div>
             <div className="flex justify-end gap-3 pt-3 border-t border-gray-100">
@@ -1435,6 +1506,19 @@ export default function ProductsPage() {
           </div>
         </Modal>
       )}
+
+      {/* Universal Image Editor for Product Gallery & Replacement Uploads */}
+      <UniversalImageEditor
+        isOpen={editorQueue.files.length > 0}
+        file={editorQueue.files[editorQueue.index] || null}
+        initialAspectRatio={1}
+        allowAspectSwitch
+        title={editorQueue.replaceIndex !== null ? 'Edit Replacement Product Image' : 'Edit Product Image'}
+        queueIndex={editorQueue.index}
+        queueTotal={editorQueue.files.length}
+        onCancel={handleEditorCancel}
+        onApply={handleEditorApply}
+      />
     </div>
   );
 }

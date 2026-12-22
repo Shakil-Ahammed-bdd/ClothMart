@@ -59,8 +59,7 @@ export default function CheckoutPage() {
   const {
     retailItems,
     wholesaleItems,
-    clearRetailCart,
-    clearWholesaleCart,
+    removePurchasedItems,
     updateRetailQty,
     updateWholesaleQty,
     removeRetailItem,
@@ -326,10 +325,9 @@ export default function CheckoutPage() {
       if (isBuyNowMode) {
         sessionStorage.removeItem(BUY_NOW_STORAGE_KEY);
         setBuyNowItem(null);
-      } else if (isRetail) {
-        await clearRetailCart(true);
       } else {
-        await clearWholesaleCart(true);
+        const orderedVariantIds = cartItems.map((i) => i.variantId);
+        await removePurchasedItems(orderType, orderedVariantIds);
       }
 
       setOrderSuccess(createdOrder);

@@ -18,6 +18,17 @@ export function getOrCreateCartSessionKey() {
   return key;
 }
 
+export function rotateCartSessionKey() {
+  let key;
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    key = `guest_${crypto.randomUUID().replace(/-/g, '')}`;
+  } else {
+    key = `guest_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 14)}${Math.random().toString(36).slice(2, 10)}`;
+  }
+  localStorage.setItem(SESSION_STORAGE_KEY, key);
+  return key;
+}
+
 export const getReservations = async () => {
   const res = await api.get('/reservations');
   return res.data;

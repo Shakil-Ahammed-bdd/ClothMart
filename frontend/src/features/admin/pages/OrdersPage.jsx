@@ -92,6 +92,11 @@ export default function OrdersPage() {
   });
   const [deliverySubmitting, setDeliverySubmitting] = useState(false);
 
+  // Cancel Confirmation Modal State
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelSubmitting, setCancelSubmitting] = useState(false);
+
   const fetchOrders = async (page = 1) => {
     setLoading(true);
     setFeedback(null);
@@ -176,14 +181,46 @@ export default function OrdersPage() {
     }
   };
 
+  const openCancelModal = (ord) => {
+    setCancelTarget(ord);
+    setCancelReason('');
+  };
+
+  const handleConfirmCancel = async () => {
+    if (!cancelTarget || cancelSubmitting) return;
+    setCancelSubmitting(true);
+    try {
+      await updateOrderStatus(cancelTarget.id, 'CANCELLED', cancelReason.trim());
+      setFeedback({
+        type: 'success',
+        message: `Order #${cancelTarget.id} cancelled successfully. Eligible variant stock has been restored.`,
+      });
+      const cancelledId = cancelTarget.id;
+      setCancelTarget(null);
+      setCancelReason('');
+      if (selectedOrder?.id === cancelledId) {
+        const refreshed = await getAdminOrderById(cancelledId);
+        setSelectedOrder(refreshed.data);
+        syncModalDeliveryForm(refreshed.data);
+      }
+      await fetchOrders(pagination.page);
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        message: err.response?.data?.message || 'Failed to cancel order',
+      });
+      setCancelTarget(null);
+    } finally {
+      setCancelSubmitting(false);
+    }
+  };
+
   const handleTransition = async (newStatus) => {
     if (!selectedOrder) return;
 
     if (newStatus === 'CANCELLED') {
-      const ok = window.confirm(
-        `Are you sure you want to cancel order #${selectedOrder.id}? This will automatically restore variant stock into warehouse inventory.`
-      );
-      if (!ok) return;
+      openCancelModal(selectedOrder);
+      return;
     }
 
     setTransitionSubmitting(true);
@@ -191,15 +228,13 @@ export default function OrdersPage() {
       await updateOrderStatus(selectedOrder.id, newStatus, transitionNotes);
       setFeedback({
         type: 'success',
-        message: `Order #${selectedOrder.id} successfully updated to ${newStatus}.${
-          newStatus === 'CANCELLED' ? ' Inventory restored.' : ''
-        }`,
+        message: `Order #${selectedOrder.id} successfully updated to ${newStatus}.`,
       });
       // Refresh modal
       const refreshed = await getAdminOrderById(selectedOrder.id);
       setSelectedOrder(refreshed.data);
       setTransitionNotes('');
-      fetchOrders(pagination.page);
+      await fetchOrders(pagination.page);
     } catch (err) {
       setFeedback({
         type: 'error',
@@ -425,14 +460,26 @@ export default function OrdersPage() {
                       {new Date(ord.createdAt).toLocaleDateString()}
                     </td>
                     <td className="py-3.5 px-4 text-right">
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        className="gap-1.5 text-xs font-semibold py-1 px-2.5"
-                        onClick={() => handleOpenDetails(ord.id)}
-                      >
-                        <Eye size={13} /> Details
-                      </Button>
+                      <div className="inline-flex items-center gap-1.5">
+                        {ALLOWED_TRANSITIONS[ord.status]?.includes('CANCELLED') && (
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            className="gap-1 text-xs font-semibold py-1 px-2.5"
+                            onClick={() => openCancelModal(ord)}
+                          >
+                            <XCircle size={13} /> Cancel
+                          </Button>
+                        )}
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="gap-1.5 text-xs font-semibold py-1 px-2.5"
+                          onClick={() => handleOpenDetails(ord.id)}
+                        >
+                          <Eye size={13} /> Details
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -718,6 +765,57 @@ export default function OrdersPage() {
           </div>
         </Modal>
       )}
+      {/* Cancel Order Confirmation Modal */}
+      <Modal
+        isOpen={Boolean(cancelTarget)}
+        onClose={() => (cancelSubmitting ? null : setCancelTarget(null))}
+        title={`Cancel Order #${cancelTarget?.id || ''}`}
+        size="sm"
+      >
+        <div className="space-y-4 text-xs">
+          <div className="w-11 h-11 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center mx-auto">
+            <XCircle size={22} />
+          </div>
+          <p className="text-center text-gray-600">
+            Are you sure you want to cancel{' '}
+            <strong>
+              {cancelTarget?.orderType} Order #{cancelTarget?.id}
+            </strong>
+            ? Available variant stock will be restored to warehouse inventory exactly once. Existing order history will remain preserved.
+          </p>
+          <div>
+            <label className="block font-bold text-gray-700 mb-1">
+              Cancellation Reason (Optional)
+            </label>
+            <textarea
+              rows={2}
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+              placeholder="e.g. Customer requested cancellation or out of stock..."
+              className="input text-xs resize-none"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setCancelTarget(null)}
+              disabled={cancelSubmitting}
+            >
+              Go Back
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              onClick={handleConfirmCancel}
+              disabled={cancelSubmitting}
+              className="font-bold"
+            >
+              {cancelSubmitting ? 'Cancelling...' : 'Confirm Cancel Order'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

@@ -6,6 +6,7 @@
 import bcrypt from 'bcryptjs';
 import prisma from '../config/prismaClient.js';
 import { createNotification } from './notification.service.js';
+import { getLowStockVariantsSummary } from './inventory.service.js';
 
 const SALT_ROUNDS = 12;
 
@@ -138,10 +139,146 @@ const DEFAULT_STORE_SETTINGS = {
   returnWindowDays: 7,
 };
 
+const DHAKA_OFFSET_MS = 6 * 60 * 60 * 1000;
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTH_LONG = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+const getCurrentDhakaYearMonth = () => {
+  const dhakaNow = new Date(Date.now() + DHAKA_OFFSET_MS);
+  return {
+    year: dhakaNow.getUTCFullYear(),
+    month: dhakaNow.getUTCMonth() + 1, // 1..12
+  };
+};
+
+const toMonthIndex = (year, month) => year * 12 + (month - 1);
+const fromMonthIndex = (idx) => ({
+  year: Math.floor(idx / 12),
+  month: (idx % 12) + 1,
+});
+
+const getDhakaMonthBounds = (year, month) => {
+  const startUtcMs = Date.UTC(year, month - 1, 1, 0, 0, 0, 0) - DHAKA_OFFSET_MS;
+  const nextUtcMs = Date.UTC(year, month, 1, 0, 0, 0, 0) - DHAKA_OFFSET_MS;
+  return { start: new Date(startUtcMs), endExclusive: new Date(nextUtcMs) };
+};
+
+export const getSalesOverviewSeries = async ({ endYear, endMonth } = {}) => {
+  const now = getCurrentDhakaYearMonth();
+  const nowIdx = toMonthIndex(now.year, now.month);
+
+  let reqYear = parseInt(endYear, 10);
+  let reqMonth = parseInt(endMonth, 10);
+  if (Number.isNaN(reqYear) || reqYear < 2000 || reqYear > 2100) reqYear = now.year;
+  if (Number.isNaN(reqMonth) || reqMonth < 1 || reqMonth > 12) reqMonth = now.month;
+
+  // Never allow navigating into future months beyond the current month
+  const clampedEndIdx = Math.min(toMonthIndex(reqYear, reqMonth), nowIdx);
+  const startIdx = clampedEndIdx - 5;
+
+  const endYM = fromMonthIndex(clampedEndIdx);
+  const startYM = fromMonthIndex(startIdx);
+
+  const windowStart = getDhakaMonthBounds(startYM.year, startYM.month).start;
+  const windowEndExclusive = getDhakaMonthBounds(endYM.year, endYM.month).endExclusive;
+
+  const [ordersInWindow, earliestOrder] = await Promise.all([
+    prisma.order.findMany({
+      where: {
+        status: { not: 'CANCELLED' },
+        createdAt: {
+          gte: windowStart,
+          lt: windowEndExclusive,
+        },
+      },
+      select: {
+        orderType: true,
+        totalAmount: true,
+        createdAt: true,
+      },
+    }),
+    prisma.order.findFirst({
+      where: { status: { not: 'CANCELLED' } },
+      orderBy: { createdAt: 'asc' },
+      select: { createdAt: true },
+    }),
+  ]);
+
+  // Build 6 ordered month buckets initialized to exact zero
+  const buckets = [];
+  const bucketMap = new Map();
+  for (let idx = startIdx; idx <= clampedEndIdx; idx += 1) {
+    const { year, month } = fromMonthIndex(idx);
+    const key = `${year}-${String(month).padStart(2, '0')}`;
+    const bucket = {
+      key,
+      year,
+      monthNum: month,
+      month: MONTH_SHORT[month - 1],
+      label: `${MONTH_LONG[month - 1]} ${year}`,
+      retail: 0,
+      wholesale: 0,
+      total: 0,
+      orderCount: 0,
+    };
+    buckets.push(bucket);
+    bucketMap.set(key, bucket);
+  }
+
+  for (const order of ordersInWindow) {
+    const dhakaDate = new Date(new Date(order.createdAt).getTime() + DHAKA_OFFSET_MS);
+    const key = `${dhakaDate.getUTCFullYear()}-${String(dhakaDate.getUTCMonth() + 1).padStart(2, '0')}`;
+    const bucket = bucketMap.get(key);
+    if (!bucket) continue;
+    const amount = Number(order.totalAmount || 0);
+    if (order.orderType === 'WHOLESALE') {
+      bucket.wholesale += amount;
+    } else {
+      bucket.retail += amount;
+    }
+    bucket.orderCount += 1;
+  }
+
+  let totalRetail = 0;
+  let totalWholesale = 0;
+  for (const b of buckets) {
+    b.retail = Math.round(b.retail * 100) / 100;
+    b.wholesale = Math.round(b.wholesale * 100) / 100;
+    b.total = Math.round((b.retail + b.wholesale) * 100) / 100;
+    totalRetail += b.retail;
+    totalWholesale += b.wholesale;
+  }
+
+  const earliestYear = earliestOrder
+    ? new Date(new Date(earliestOrder.createdAt).getTime() + DHAKA_OFFSET_MS).getUTCFullYear()
+    : now.year;
+
+  return {
+    salesOverview: buckets,
+    salesWindow: {
+      startYear: startYM.year,
+      startMonth: startYM.month,
+      endYear: endYM.year,
+      endMonth: endYM.month,
+      nowYear: now.year,
+      nowMonth: now.month,
+      earliestYear: Math.min(earliestYear, now.year),
+      canGoNext: clampedEndIdx < nowIdx,
+      periodLabel: `${MONTH_LONG[startYM.month - 1]} ${startYM.year} – ${MONTH_LONG[endYM.month - 1]} ${endYM.year}`,
+      totalRetail: Math.round(totalRetail * 100) / 100,
+      totalWholesale: Math.round(totalWholesale * 100) / 100,
+      totalRevenue: Math.round((totalRetail + totalWholesale) * 100) / 100,
+    },
+  };
+};
+
 /**
  * ── 1. Comprehensive Admin Dashboard Statistics ────────────────────────
  */
-export const getDashboardStats = async () => {
+export const getDashboardStats = async ({ endYear, endMonth } = {}) => {
   try {
     const [
       totalProducts,
@@ -155,6 +292,8 @@ export const getDashboardStats = async () => {
       recentOrdersRaw,
       recentCustomersRaw,
       recentApplicationsRaw,
+      salesData,
+      lowStockSummary,
     ] = await Promise.all([
       prisma.product.count(),
       prisma.product.count({ where: { isActive: true } }),
@@ -187,6 +326,8 @@ export const getDashboardStats = async () => {
           user: { select: { id: true, name: true, email: true } },
         },
       }),
+      getSalesOverviewSeries({ endYear, endMonth }),
+      getLowStockVariantsSummary(),
     ]);
 
     const totalSales = Number(ordersAggregate._sum?.totalAmount || 0);
@@ -201,8 +342,10 @@ export const getDashboardStats = async () => {
         totalOrders,
         pendingOrders,
         totalSales,
-        lowStockProducts: 3,
+        lowStockProducts: lowStockSummary.count,
+        lowStockThreshold: lowStockSummary.threshold,
       },
+      lowStockAlerts: lowStockSummary.alerts,
       recentOrders: recentOrdersRaw.map((o) => ({
         id: o.id,
         customerName: o.user?.name,
@@ -229,56 +372,12 @@ export const getDashboardStats = async () => {
         DELIVERED: Math.max(0, Math.floor(totalOrders * 0.3)),
         CANCELLED: Math.max(0, Math.floor(totalOrders * 0.1)),
       },
-      salesOverview: [
-        { month: 'Sep', retail: 45000, wholesale: 120000 },
-        { month: 'Oct', retail: 68000, wholesale: 195000 },
-        { month: 'Nov', retail: 82000, wholesale: 260000 },
-        { month: 'Dec', retail: 110000, wholesale: 380000 },
-        { month: 'Jan', retail: 95000, wholesale: 310000 },
-        { month: 'Feb', retail: 125000, wholesale: 420000 },
-      ],
+      salesOverview: salesData.salesOverview,
+      salesWindow: salesData.salesWindow,
     };
   } catch (err) {
-    // Graceful fallback metrics
-    return {
-      metrics: {
-        totalProducts: 12,
-        activeProducts: 10,
-        totalRetailCustomers: fallbackCustomers.length,
-        totalWholesaleCustomers: fallbackWholesaleCustomers.length,
-        pendingWholesaleApplications: 1,
-        totalOrders: fallbackOrders.length,
-        pendingOrders: fallbackOrders.filter((o) => o.status === 'PENDING').length,
-        totalSales: fallbackOrders.reduce((sum, o) => sum + o.totalAmount, 0),
-        lowStockProducts: 2,
-      },
-      recentOrders: fallbackOrders,
-      recentCustomers: fallbackCustomers,
-      recentWholesaleApplications: [
-        {
-          id: 1,
-          businessName: 'Chittagong Fashion Hub',
-          contactPerson: 'Rahim Chowdhury',
-          email: 'rahim@chittagongfashion.com',
-          status: 'PENDING',
-          createdAt: new Date().toISOString(),
-        },
-      ],
-      orderStatusSummary: {
-        PENDING: 1,
-        PROCESSING: 1,
-        DELIVERED: 1,
-        CANCELLED: 0,
-      },
-      salesOverview: [
-        { month: 'Sep', retail: 45000, wholesale: 120000 },
-        { month: 'Oct', retail: 68000, wholesale: 195000 },
-        { month: 'Nov', retail: 82000, wholesale: 260000 },
-        { month: 'Dec', retail: 110000, wholesale: 380000 },
-        { month: 'Jan', retail: 95000, wholesale: 310000 },
-        { month: 'Feb', retail: 125000, wholesale: 420000 },
-      ],
-    };
+    console.error('[admin.service] getDashboardStats failed:', err.message);
+    throw err;
   }
 };
 

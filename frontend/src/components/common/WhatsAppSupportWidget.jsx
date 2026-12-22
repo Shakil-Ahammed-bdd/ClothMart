@@ -12,7 +12,7 @@ export default function WhatsAppSupportWidget() {
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="fixed bottom-4 right-4 z-40 flex flex-col items-end gap-2">
+    <div className="fixed bottom-24 lg:bottom-4 right-4 z-30 flex flex-col items-end gap-2">
       {open && (
         <div className="bg-white border border-gray-200 rounded-2xl shadow-xl p-4 w-64 text-xs space-y-3 animate-fade-in">
           <div className="flex items-center justify-between border-b border-gray-100 pb-2">

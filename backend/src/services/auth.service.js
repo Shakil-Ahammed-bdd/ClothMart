@@ -6,7 +6,9 @@ import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import prisma from '../config/prismaClient.js';
-import { sendWelcomeEmail } from './email/email.service.js';
+import { sendWelcomeEmail, sendPasswordChangedEmail } from './email/email.service.js';
+import { checkLoginDeviceAndAlert } from './email/emailNotification.service.js';
+import { isEnvSuperAdmin } from '../middlewares/adminMiddleware.js';
 
 const SALT_ROUNDS = 12;
 
@@ -92,6 +94,7 @@ const sanitize = (user) => {
     (safe.role === 'WHOLESALE_CUSTOMER' ? 'APPROVED' : 'NOT_APPLIED');
   return {
     ...safe,
+    isSuperAdmin: isEnvSuperAdmin(safe),
     wholesaleStatus,
     ...(wholesaleApplication ? { wholesaleApplication } : {}),
   };
@@ -161,7 +164,7 @@ export const registerUser = async ({ name, email, password, phone }) => {
  * Login any user (CUSTOMER, WHOLESALE_CUSTOMER, or ADMIN).
  * Returns the user object (without password) and a JWT.
  */
-export const loginUser = async ({ email, password }) => {
+export const loginUser = async ({ email, password }, clientMeta = {}) => {
   const cleanEmail = email.trim().toLowerCase();
   let user;
 
@@ -205,10 +208,10 @@ export const loginUser = async ({ email, password }) => {
 
   const token = signToken({ id: user.id, email: user.email, role: user.role });
 
-  // Non-blocking Registration Confirmation email (notification only; never blocks login or fails registration)
-  sendWelcomeEmail({ name: user.name, email: user.email }).catch((emailErr) => {
-    console.warn(`[AuthService] Welcome email not delivered for ${user.email}: ${emailErr.message}`);
-  });
+  // Policy: Normal login sends NO email. Only unseen device/browser triggers a security alert.
+  if (clientMeta?.userAgent) {
+    checkLoginDeviceAndAlert(user, clientMeta).catch(() => {});
+  }
 
   return { user: sanitize(user), token };
 };
@@ -226,6 +229,7 @@ export const getProfile = async (userId) => {
         email: true,
         phone: true,
         role: true,
+        isSuperAdmin: true,
         avatar: true,
         isActive: true,
         createdAt: true,
@@ -279,6 +283,7 @@ export const updateProfile = async (userId, { name, phone, email, avatar }) => {
         email: true,
         phone: true,
         role: true,
+        isSuperAdmin: true,
         avatar: true,
         isActive: true,
         updatedAt: true,
@@ -386,6 +391,11 @@ export const changePassword = async (userId, { currentPassword, newPassword }) =
     user.password = hashed;
     user.updatedAt = new Date().toISOString();
   }
+
+  // Policy: Send Password Changed security alert ONLY after a successful password change
+  sendPasswordChangedEmail({ name: user.name, email: user.email }).catch((emailErr) => {
+    console.warn(`[AuthService] Password changed email failed for ${user.email}: ${emailErr.message}`);
+  });
 };
 
 // ── Admin-only Functions ──────────────────────────────────────
@@ -516,7 +526,7 @@ export const verifyGoogleIdToken = async (idToken) => {
  * Authenticate or register a Retail Customer (role === 'CUSTOMER') via Google OAuth.
  * Strictly blocks ADMIN and WHOLESALE_CUSTOMER accounts from using Google Sign-In.
  */
-export const googleLoginUser = async ({ idToken }, verifyFn = verifyGoogleIdToken) => {
+export const googleLoginUser = async ({ idToken }, verifyFn = verifyGoogleIdToken, clientMeta = {}) => {
   const payload = await verifyFn(idToken);
 
   if (!payload?.sub || !payload?.email || payload?.email_verified !== true) {
@@ -545,6 +555,7 @@ export const googleLoginUser = async ({ idToken }, verifyFn = verifyGoogleIdToke
     },
   });
 
+  let isNewUser = false;
   if (user) {
     // Strictly block ADMIN and WHOLESALE_CUSTOMER accounts from Google Sign-In
     if (user.role !== 'CUSTOMER') {
@@ -594,6 +605,7 @@ export const googleLoginUser = async ({ idToken }, verifyFn = verifyGoogleIdToke
       });
     }
   } else {
+    isNewUser = true;
     // Create new Retail Customer account (default role: CUSTOMER)
     user = await prisma.user.create({
       data: {
@@ -612,10 +624,14 @@ export const googleLoginUser = async ({ idToken }, verifyFn = verifyGoogleIdToke
 
   const token = signToken({ id: user.id, email: user.email, role: user.role });
 
-  // Non-blocking Registration Confirmation email (notification only; never blocks login or fails registration)
-  sendWelcomeEmail({ name: user.name, email: user.email }).catch((emailErr) => {
-    console.warn(`[AuthService] Welcome email not delivered for ${user.email}: ${emailErr.message}`);
-  });
+  // Policy: Send Welcome Email ONLY for brand-new registrations, never for returning logins.
+  if (isNewUser) {
+    sendWelcomeEmail({ name: user.name, email: user.email }).catch((emailErr) => {
+      console.warn(`[AuthService] Welcome email not delivered for ${user.email}: ${emailErr.message}`);
+    });
+  } else if (clientMeta?.userAgent) {
+    checkLoginDeviceAndAlert(user, clientMeta).catch(() => {});
+  }
 
   return { user: sanitize(user), token };
 };

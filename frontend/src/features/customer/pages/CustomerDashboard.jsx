@@ -4,6 +4,7 @@
 // Reviews, Support Tickets, Profile/Avatar Upload, Password Change, and Account Deletion.
 
 import { useState, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import {
   LayoutGrid,
@@ -32,7 +33,9 @@ import {
   Check,
   Wallet,
   Calendar,
+  UserRound,
 } from 'lucide-react';
+import MobileAccountMenu from '../components/MobileAccountMenu.jsx';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import { useCart } from '../../../context/CartContext.jsx';
 import { useWishlist } from '../../../context/WishlistContext.jsx';
@@ -78,6 +81,7 @@ export default function CustomerDashboard() {
   const { items: wishlistItems, count: wishlistCount, toggleWishlist, clearWishlist } = useWishlist();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+  const [mobileAccountMenuOpen, setMobileAccountMenuOpen] = useState(false);
 
   const activeTab = searchParams.get('tab') || 'dashboard';
   const setActiveTab = (tabId) => {
@@ -399,15 +403,15 @@ export default function CustomerDashboard() {
   return (
     <div className="bg-[#F8FAFC] min-h-screen pb-16">
       <div className="container-page max-w-7xl pt-5 sm:pt-7">
-        {/* Top Gradient Banner */}
-        <div className="h-32 sm:h-44 rounded-2xl bg-gradient-to-r from-cyan-400 via-blue-500 to-purple-600 shadow-sm relative overflow-hidden">
+        {/* Top Gradient Banner (Desktop only; mobile opens directly into KPI cards per Reference Image 1) */}
+        <div className="hidden lg:block h-32 sm:h-44 rounded-2xl bg-gradient-to-r from-cyan-400 via-blue-500 to-purple-600 shadow-sm relative overflow-hidden">
           <div className="absolute inset-0 opacity-20 bg-[radial-gradient(circle_at_top_right,_white,_transparent_60%)]" />
         </div>
 
         {/* Main Floating Sidebar + Content Shell */}
-        <div className="flex flex-col lg:flex-row gap-6 items-start mt-4 lg:-mt-20 lg:px-4 relative z-10">
-          {/* LEFT SIDEBAR */}
-          <aside className="w-full lg:w-64 shrink-0 bg-white rounded-2xl shadow-lg border border-gray-100 overflow-hidden">
+        <div className="flex flex-col lg:flex-row gap-6 items-start mt-1 lg:-mt-20 lg:px-4 relative z-10">
+          {/* LEFT SIDEBAR (Desktop only; mobile uses slide-over MobileAccountMenu) */}
+          <aside className="hidden lg:block w-full lg:w-64 shrink-0 bg-white rounded-2xl shadow-lg border border-gray-100 overflow-hidden">
             {/* Dark Charcoal User Header */}
             <div className="bg-[#262626] text-white p-4 flex items-center gap-3">
               {user?.avatar ? (
@@ -481,8 +485,8 @@ export default function CustomerDashboard() {
                 {/* ── 1. DASHBOARD ── */}
                 {activeTab === 'dashboard' && (
                   <div className="space-y-6">
-                    {/* 6 Pastel Gradient Metric Cards */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+                    {/* 6 Pastel Gradient Metric Cards (2 columns on mobile per Reference Image 1) */}
+                    <div className="grid grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
                       <div className="rounded-xl p-5 bg-gradient-to-br from-blue-50 via-white to-indigo-50 border border-gray-100 shadow-sm flex items-center justify-between">
                         <div>
                           <p className="text-2xl font-black text-gray-900">{totalOrdersCount}</p>
@@ -1548,6 +1552,37 @@ export default function CustomerDashboard() {
           </div>
         </div>
       )}
+
+      {/* Portal mobile fixed Account Menu button & drawer directly to body so ancestor transforms never break fixed positioning */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <>
+            <button
+              type="button"
+              onClick={() => setMobileAccountMenuOpen(true)}
+              aria-label="Open account menu"
+              aria-expanded={mobileAccountMenuOpen}
+              className="lg:hidden fixed right-0 top-[42%] -translate-y-1/2 z-40 bg-[#262626] hover:bg-black text-white rounded-l-xl shadow-lg p-3 transition-transform active:scale-95"
+            >
+              <UserRound size={20} strokeWidth={1.9} />
+            </button>
+
+            <MobileAccountMenu
+              isOpen={mobileAccountMenuOpen}
+              onClose={() => setMobileAccountMenuOpen(false)}
+              user={user}
+              isWholesale={isWholesale}
+              tabs={SIDEBAR_TABS}
+              activeTab={activeTab}
+              onSelectTab={setActiveTab}
+              onLogout={() => {
+                logout();
+                navigate('/');
+              }}
+            />
+          </>,
+          document.body
+        )}
     </div>
   );
 }

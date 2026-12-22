@@ -5,6 +5,11 @@
 
 import prisma from '../config/prismaClient.js';
 import { getActiveReservedByVariantIds } from './reservation.service.js';
+import {
+  assertAtLeastOneStorefront,
+  getProductVisibilityWhere,
+  parseCategoryVisibility,
+} from '../utils/categoryVisibility.js';
 
 // Rich Bangladesh clothing catalogue for initial development & fallback
 export const SAMPLE_RETAIL_PRODUCTS = [
@@ -336,7 +341,7 @@ async function queryProductsWithSearchAndRemaining({
     const [products, totalCount, facets] = await Promise.all([
       prisma.product.findMany({ where, orderBy, skip, take: limitNum, select }),
       prisma.product.count({ where }),
-      getActiveVariantFacets(),
+      getActiveVariantFacets(baseFilterArgs.storefront),
     ]);
     return {
       products,
@@ -390,7 +395,7 @@ async function queryProductsWithSearchAndRemaining({
     pageIds.length > 0
       ? prisma.product.findMany({ where: { id: { in: pageIds } }, select })
       : Promise.resolve([]),
-    getActiveVariantFacets(),
+    getActiveVariantFacets(baseFilterArgs.storefront),
     wantsRemaining
       ? prisma.product.findMany({
           where: remWhere,
@@ -419,6 +424,7 @@ async function queryProductsWithSearchAndRemaining({
 }
 
 function buildProductFilterWhere({
+  storefront,
   search,
   categoryId,
   minPrice,
@@ -472,8 +478,12 @@ function buildProductFilterWhere({
   const minP = minPrice && !isNaN(parseFloat(minPrice)) ? Math.max(0.01, parseFloat(minPrice)) : 0.01;
   const maxP = maxPrice && !isNaN(parseFloat(maxPrice)) ? parseFloat(maxPrice) : undefined;
 
+  const visibilityWhere = storefront
+    ? getProductVisibilityWhere(storefront)
+    : { isActive: true };
+
   return {
-    isActive: true,
+    ...visibilityWhere,
     [priceField]: {
       gt: minP > 0.01 ? undefined : 0,
       ...(minP > 0.01 && { gte: minP }),
@@ -501,9 +511,12 @@ function buildProductSortOrder(sortBy, priceField = 'retailPrice') {
   return { createdAt: 'desc' };
 }
 
-async function getActiveVariantFacets() {
+async function getActiveVariantFacets(storefront) {
+  const productWhere = storefront
+    ? getProductVisibilityWhere(storefront)
+    : { isActive: true };
   const rows = await prisma.productVariant.findMany({
-    where: { product: { isActive: true } },
+    where: { product: productWhere },
     select: { size: true, color: true, stock: true },
   });
   const sizeMap = new Map();
@@ -562,6 +575,8 @@ export const getRetailProducts = async ({
       retailPrice: true,
       moq: true,
       isActive: true,
+      showOnRetail: true,
+      showOnWholesale: true,
       isFeatured: true,
       isNewArrival: true,
       isBestSeller: true,
@@ -586,6 +601,7 @@ export const getRetailProducts = async ({
       remLimitNum,
     } = await queryProductsWithSearchAndRemaining({
       baseFilterArgs: {
+        storefront: 'RETAIL',
         categoryId,
         minPrice,
         maxPrice,
@@ -737,13 +753,15 @@ export const getRetailProductBySlug = async (slug) => {
         description: true,
         categoryId: true,
         category: {
-          select: { id: true, name: true, slug: true, sizeGuide: true },
+          select: { id: true, name: true, slug: true, sizeGuide: true, isActive: true, showOnRetail: true },
         },
         basePrice: true,
         retailDiscountPct: true,
         retailPrice: true,
         moq: true,
         isActive: true,
+        showOnRetail: true,
+        showOnWholesale: true,
         isFeatured: true,
         isNewArrival: true,
         isBestSeller: true,
@@ -759,7 +777,13 @@ export const getRetailProductBySlug = async (slug) => {
       },
     });
 
-    if (!product || !product.isActive) {
+    if (
+      !product ||
+      !product.isActive ||
+      !product.showOnRetail ||
+      product.category?.isActive === false ||
+      product.category?.showOnRetail === false
+    ) {
       const err = new Error('Product not found');
       err.statusCode = 404;
       throw err;
@@ -779,13 +803,18 @@ export const getRetailProductBySlug = async (slug) => {
     const relIds = Array.isArray(detailsObj.relatedProductIds) ? detailsObj.relatedProductIds.map(Number).filter(Boolean) : [];
 
     // Complementary products for Frequently Bought Together
+    const retailVisibilityWhere = getProductVisibilityWhere('RETAIL');
     const fbtRaw = await prisma.product.findMany({
       where: fbtIds.length > 0
-        ? { id: { in: fbtIds, not: product.id }, isActive: true }
+        ? { id: { in: fbtIds, not: product.id }, ...retailVisibilityWhere }
         : {
             id: { not: product.id },
-            isActive: true,
-            category: { slug: { in: ['accessories', 'shoes', 'gift-sets', 'newborn-clothing', 'mother-baby-essentials'] } },
+            ...retailVisibilityWhere,
+            category: {
+              isActive: true,
+              showOnRetail: true,
+              slug: { in: ['accessories', 'shoes', 'gift-sets', 'newborn-clothing', 'mother-baby-essentials'] },
+            },
           },
       take: 2,
       orderBy: { createdAt: 'desc' },
@@ -802,8 +831,8 @@ export const getRetailProductBySlug = async (slug) => {
     // Related products for Right Column ("More Products")
     const relRaw = await prisma.product.findMany({
       where: relIds.length > 0
-        ? { id: { in: relIds, not: product.id }, isActive: true }
-        : { id: { not: product.id }, isActive: true },
+        ? { id: { in: relIds, not: product.id }, ...retailVisibilityWhere }
+        : { id: { not: product.id }, ...retailVisibilityWhere },
       take: 8,
       orderBy: [{ categoryId: product.categoryId ? 'asc' : 'desc' }, { createdAt: 'desc' }],
       select: {
@@ -1094,6 +1123,8 @@ export const getWholesaleProducts = async ({
       wholesalePrice: true,
       moq: true,
       isActive: true,
+      showOnRetail: true,
+      showOnWholesale: true,
       isFeatured: true,
       isNewArrival: true,
       isBestSeller: true,
@@ -1118,6 +1149,7 @@ export const getWholesaleProducts = async ({
       remLimitNum,
     } = await queryProductsWithSearchAndRemaining({
       baseFilterArgs: {
+        storefront: 'WHOLESALE',
         categoryId,
         minPrice,
         maxPrice,
@@ -1232,10 +1264,8 @@ export const getWholesaleProductBySlug = async (slug) => {
         description: true,
         categoryId: true,
         category: {
-          select: { id: true, name: true, slug: true },
+          select: { id: true, name: true, slug: true, isActive: true, showOnWholesale: true },
         },
-        basePrice: true,
-        retailDiscountPct: true,
         basePrice: true,
         retailDiscountPct: true,
         wholesaleDiscountPct: true,
@@ -1243,6 +1273,8 @@ export const getWholesaleProductBySlug = async (slug) => {
         wholesalePrice: true,
         moq: true,
         isActive: true,
+        showOnRetail: true,
+        showOnWholesale: true,
         createdAt: true,
         images: {
           select: { id: true, url: true, isPrimary: true },
@@ -1254,7 +1286,13 @@ export const getWholesaleProductBySlug = async (slug) => {
       },
     });
 
-    if (!product || !product.isActive) {
+    if (
+      !product ||
+      !product.isActive ||
+      !product.showOnWholesale ||
+      product.category?.isActive === false ||
+      product.category?.showOnWholesale === false
+    ) {
       const err = new Error('Wholesale product not found');
       err.statusCode = 404;
       throw err;
@@ -1453,7 +1491,15 @@ export const getAdminProducts = async ({
         take: limitNum,
         orderBy: { createdAt: 'desc' },
         include: {
-          category: { select: { id: true, name: true, slug: true } },
+          category: {
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+              showOnRetail: true,
+              showOnWholesale: true,
+            },
+          },
           images: { select: { id: true, url: true, isPrimary: true } },
           variants: { select: { id: true, size: true, color: true, stock: true, sku: true } },
         },
@@ -1476,6 +1522,13 @@ export const getAdminProducts = async ({
         wholesalePrice: Number(p.wholesalePrice),
         moq: p.moq,
         isActive: p.isActive,
+        showOnRetail: p.showOnRetail !== false,
+        showOnWholesale: p.showOnWholesale !== false,
+        isFeatured: Boolean(p.isFeatured),
+        isNewArrival: Boolean(p.isNewArrival),
+        isBestSeller: Boolean(p.isBestSeller),
+        details: p.details,
+        internalNotes: p.internalNotes,
         images: p.images,
         variants: p.variants,
         totalStock: p.variants.reduce((sum, v) => sum + (v.stock || 0), 0),
@@ -1703,6 +1756,8 @@ export const createProduct = async (data) => {
     categoryId,
     moq = 1,
     isActive = true,
+    showOnRetail,
+    showOnWholesale,
     isFeatured = false,
     isNewArrival = false,
     isBestSeller = false,
@@ -1717,6 +1772,10 @@ export const createProduct = async (data) => {
     err.statusCode = 400;
     throw err;
   }
+
+  const parsedShowOnRetail = parseCategoryVisibility(showOnRetail, 'showOnRetail', true);
+  const parsedShowOnWholesale = parseCategoryVisibility(showOnWholesale, 'showOnWholesale', true);
+  assertAtLeastOneStorefront(parsedShowOnRetail, parsedShowOnWholesale, 'product');
 
   const pricing = computeProductPricing(data);
   const normalizedVariants = normalizeVariantsInput(variants);
@@ -1738,6 +1797,8 @@ export const createProduct = async (data) => {
         wholesalePrice: pricing.wholesalePrice,
         moq: Math.max(1, parseInt(moq, 10) || 1),
         isActive: Boolean(isActive),
+        showOnRetail: parsedShowOnRetail,
+        showOnWholesale: parsedShowOnWholesale,
         isFeatured: Boolean(isFeatured),
         isNewArrival: Boolean(isNewArrival),
         isBestSeller: Boolean(isBestSeller),
@@ -1831,6 +1892,19 @@ export const updateProduct = async (id, data) => {
       if (data.categoryId) updatePayload.categoryId = parseInt(data.categoryId, 10);
       if (data.moq !== undefined) updatePayload.moq = Math.max(1, parseInt(data.moq, 10) || 1);
       if (data.isActive !== undefined) updatePayload.isActive = Boolean(data.isActive);
+      const nextShowOnRetail =
+        data.showOnRetail !== undefined
+          ? parseCategoryVisibility(data.showOnRetail, 'showOnRetail')
+          : existing.showOnRetail;
+      const nextShowOnWholesale =
+        data.showOnWholesale !== undefined
+          ? parseCategoryVisibility(data.showOnWholesale, 'showOnWholesale')
+          : existing.showOnWholesale;
+      if (data.showOnRetail !== undefined || data.showOnWholesale !== undefined) {
+        assertAtLeastOneStorefront(nextShowOnRetail, nextShowOnWholesale, 'product');
+        updatePayload.showOnRetail = nextShowOnRetail;
+        updatePayload.showOnWholesale = nextShowOnWholesale;
+      }
       if (data.isFeatured !== undefined) updatePayload.isFeatured = Boolean(data.isFeatured);
       if (data.isNewArrival !== undefined) updatePayload.isNewArrival = Boolean(data.isNewArrival);
       if (data.isBestSeller !== undefined) updatePayload.isBestSeller = Boolean(data.isBestSeller);
@@ -1937,21 +2011,73 @@ export const updateProduct = async (id, data) => {
  */
 export const deleteProduct = async (id) => {
   const productId = parseInt(id, 10);
-  if (isNaN(productId)) {
+  if (isNaN(productId) || productId <= 0) {
     const err = new Error('Invalid product ID');
     err.statusCode = 400;
     throw err;
   }
 
   try {
-    await prisma.product.delete({ where: { id: productId } });
-    return { success: true, message: 'Product deleted successfully.' };
+    return await prisma.$transaction(async (tx) => {
+      const existing = await tx.product.findUnique({
+        where: { id: productId },
+        select: {
+          id: true,
+          name: true,
+          variants: { select: { id: true } },
+        },
+      });
+
+      if (!existing) {
+        const err = new Error('Product not found');
+        err.statusCode = 404;
+        throw err;
+      }
+
+      const variantIds = existing.variants.map((v) => v.id);
+
+      // Remove active cart entries referencing this product or its variants
+      await tx.cartItem.deleteMany({
+        where:
+          variantIds.length > 0
+            ? { OR: [{ productId }, { variantId: { in: variantIds } }] }
+            : { productId },
+      });
+
+      // Preserve historical orders & financial records by detaching OrderItem links.
+      // OrderItem already stores productName, variantSize, variantColor, unitPrice & subtotal snapshots.
+      const detachedOrders = await tx.orderItem.updateMany({
+        where:
+          variantIds.length > 0
+            ? { OR: [{ productId }, { variantId: { in: variantIds } }] }
+            : { productId },
+        data: { productId: null, variantId: null },
+      });
+
+      // Delete the product; images, variants, reservations, wishlists, reviews & adjustments cascade safely.
+      await tx.product.delete({ where: { id: productId } });
+
+      return {
+        success: true,
+        preservedOrderItems: detachedOrders.count,
+        message: `Product "${existing.name}" deleted successfully.`,
+      };
+    });
   } catch (err) {
-    const idx = fallbackAdminProducts.findIndex((p) => p.id === productId);
-    if (idx !== -1) {
-      fallbackAdminProducts.splice(idx, 1);
+    if (err.statusCode) throw err;
+    if (err.code === 'P2025') {
+      const err404 = new Error('Product not found');
+      err404.statusCode = 404;
+      throw err404;
     }
-    return { success: true, message: 'Product deleted successfully.' };
+    if (err.code === 'P2003') {
+      const fkErr = new Error(
+        'Cannot delete this product because it is still referenced by related records.'
+      );
+      fkErr.statusCode = 409;
+      throw fkErr;
+    }
+    throw err;
   }
 };
 

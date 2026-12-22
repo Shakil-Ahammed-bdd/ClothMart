@@ -5,7 +5,7 @@ import { Router } from 'express';
 import * as adminCtrl from '../controllers/admin.controller.js';
 import * as courierCtrl from '../controllers/courier.controller.js';
 import { protect } from '../middlewares/authMiddleware.js';
-import { adminOnly } from '../middlewares/adminMiddleware.js';
+import { adminOnly, superAdminOnly } from '../middlewares/adminMiddleware.js';
 import {
   handleProductImageUpload,
   handleCategoryImageUpload,
@@ -14,6 +14,7 @@ import {
 import { rejectApplicationValidator } from '../validators/wholesale.validator.js';
 import {
   createProductValidator,
+  updateProductValidator,
   createCategoryValidator,
   updateCategoryValidator,
   createAdminValidator,
@@ -35,7 +36,7 @@ router.post('/uploads/banners', handleBannerImageUpload, adminCtrl.uploadBannerI
 router.get('/products', adminCtrl.getProducts);
 router.get('/products/:id', adminCtrl.getProductById);
 router.post('/products', createProductValidator, adminCtrl.createProduct);
-router.put('/products/:id', adminCtrl.updateProduct);
+router.put('/products/:id', updateProductValidator, adminCtrl.updateProduct);
 router.delete('/products/:id', adminCtrl.deleteProduct);
 
 // ── 3. Category Management ────────────────────────────────────
@@ -88,6 +89,8 @@ router.get('/analytics/export/:reportType', adminCtrl.exportReportCSV);
 // ── 10. Store Settings & Portal Banners ─────────────────────────
 router.get('/settings', adminCtrl.getSettings);
 router.put('/settings', adminCtrl.updateSettings);
+router.get('/email-settings', adminCtrl.getEmailNotificationSettings);
+router.put('/email-settings', adminCtrl.updateEmailNotificationSettings);
 router.get('/courier/settings', courierCtrl.getCourierSettings);
 router.put('/courier/settings/:provider', courierCtrl.updateCourierSettings);
 router.post('/courier/settings/:provider/test', courierCtrl.testCourierConnection);
@@ -112,7 +115,17 @@ router.get('/coupons', adminCtrl.getCoupons);
 router.post('/coupons', adminCtrl.createCoupon);
 router.patch('/coupons/:id', adminCtrl.updateCoupon);
 router.delete('/coupons/:id', adminCtrl.deleteCoupon);
-router.get('/finance', adminCtrl.getFinanceOverview);
+router.get('/finance', superAdminOnly, adminCtrl.getFinanceOverview);
 router.get('/audit-logs', adminCtrl.getAuditLogs);
+
+// ── 13. Footer Links & Website Page Content CMS ───────────────
+router.get('/footer-links', adminCtrl.listFooterLinks);
+router.post('/footer-links', adminCtrl.createFooterLink);
+router.patch('/footer-links/reorder', adminCtrl.reorderFooterLinks);
+router.post('/footer-links/restore-defaults', adminCtrl.restoreDefaultFooterLinks);
+router.put('/footer-links/:id', adminCtrl.updateFooterLink);
+router.delete('/footer-links/:id', adminCtrl.deleteFooterLink);
+router.get('/page-contents', adminCtrl.listPageContents);
+router.put('/page-contents/:slug', adminCtrl.upsertPageContent);
 
 export default router;

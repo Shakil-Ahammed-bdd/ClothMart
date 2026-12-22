@@ -26,12 +26,23 @@ import Input from '../../../components/common/Input.jsx';
 import Alert from '../../../components/common/Alert.jsx';
 import Loader from '../../../components/common/Loader.jsx';
 
+const getVisibilityLabel = (item) => {
+  const retail = item?.showOnRetail !== false;
+  const wholesale = item?.showOnWholesale !== false;
+  if (retail && wholesale) return 'Both';
+  if (retail) return 'Retail';
+  if (wholesale) return 'Wholesale';
+  return 'Hidden';
+};
+
 export default function CategoriesPage() {
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [feedback, setFeedback] = useState(null);
+  const [formError, setFormError] = useState('');
+  const [reassignTargetId, setReassignTargetId] = useState('');
 
   // Modals
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
@@ -67,7 +78,7 @@ export default function CategoriesPage() {
     setLoading(true);
     setFeedback(null);
     try {
-      const res = await getAdminCategories({ search });
+      const res = await getAdminCategories({ search, limit: 100 });
       setCategories(res.data.categories || res.data || []);
     } catch (err) {
       setFeedback({ type: 'error', message: err.response?.data?.message || 'Failed to load categories' });
@@ -84,6 +95,7 @@ export default function CategoriesPage() {
     setIsEditMode(false);
     setSelectedCategory(null);
     setSlugTouched(false);
+    setFormError('');
     setFormData({
       name: '',
       slug: '',
@@ -113,6 +125,7 @@ export default function CategoriesPage() {
     setIsEditMode(true);
     setSelectedCategory(cat);
     setSlugTouched(true);
+    setFormError('');
     setFormData({
       name: cat.name,
       slug: cat.slug || '',
@@ -140,12 +153,21 @@ export default function CategoriesPage() {
 
   const handleOpenDelete = (cat) => {
     setSelectedCategory(cat);
+    setReassignTargetId('');
     setIsDeleteModalOpen(true);
   };
 
   const handleFormSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.name.trim()) return;
+    setFormError('');
+    if (!formData.name.trim()) {
+      setFormError('Category name is required.');
+      return;
+    }
+    if (!formData.showOnRetail && !formData.showOnWholesale) {
+      setFormError('Please select at least one storefront (Retail or Wholesale).');
+      return;
+    }
 
     setActionLoading(true);
     try {
@@ -157,9 +179,12 @@ export default function CategoriesPage() {
         setFeedback({ type: 'success', message: `Category "${formData.name}" created successfully.` });
       }
       setIsFormModalOpen(false);
-      fetchCategories();
+      window.dispatchEvent(new CustomEvent('clothmart:categories-updated'));
+      await fetchCategories();
     } catch (err) {
-      setFeedback({ type: 'error', message: err.response?.data?.message || 'Failed to save category' });
+      const msg = err.response?.data?.message || 'Failed to save category';
+      setFormError(msg);
+      setFeedback({ type: 'error', message: msg });
     } finally {
       setActionLoading(false);
     }
@@ -169,10 +194,25 @@ export default function CategoriesPage() {
     if (!selectedCategory) return;
     setActionLoading(true);
     try {
-      await deleteCategory(selectedCategory.id);
+      const deletedId = selectedCategory.id;
+      const deletedName = selectedCategory.name;
+      const hasProducts = (selectedCategory.productCount || 0) > 0;
+      const res = await deleteCategory(
+        deletedId,
+        hasProducts && reassignTargetId
+          ? { reassignToCategoryId: parseInt(reassignTargetId, 10) }
+          : undefined
+      );
       setIsDeleteModalOpen(false);
-      setFeedback({ type: 'success', message: `Category "${selectedCategory.name}" deleted.` });
-      fetchCategories();
+      setCategories((prev) => prev.filter((item) => item.id !== deletedId));
+      setFeedback({
+        type: 'success',
+        message: res?.message || `Category "${deletedName}" deleted successfully.`,
+      });
+      setSelectedCategory(null);
+      setReassignTargetId('');
+      window.dispatchEvent(new CustomEvent('clothmart:categories-updated'));
+      await fetchCategories();
     } catch (err) {
       setFeedback({ type: 'error', message: err.response?.data?.message || 'Cannot delete category' });
       setIsDeleteModalOpen(false);
@@ -242,14 +282,33 @@ export default function CategoriesPage() {
                   {cat.description || 'No description provided'}
                 </p>
 
-                <div className="flex items-center gap-1.5 mt-3 text-xs font-semibold text-purple-700 bg-purple-50 px-2.5 py-1 rounded-lg w-fit">
-                  <Package size={13} /> {cat.productCount || 0} Products
+                <div className="flex flex-wrap items-center gap-2 mt-3">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-purple-700 bg-purple-50 px-2.5 py-1 rounded-lg w-fit">
+                    <Package size={13} /> {cat.productCount || 0} Products
+                  </div>
+                  <span
+                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                      cat.showOnRetail !== false && cat.showOnWholesale !== false
+                        ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                        : cat.showOnRetail !== false
+                        ? 'bg-pink-50 text-pink-700 border border-pink-200'
+                        : cat.showOnWholesale !== false
+                        ? 'bg-purple-50 text-purple-700 border border-purple-200'
+                        : 'bg-gray-100 text-gray-500'
+                    }`}
+                  >
+                    {getVisibilityLabel(cat)}
+                  </span>
+                  <span
+                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                      cat.showInNav !== false
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'bg-gray-100 text-gray-500 border border-gray-200'
+                    }`}
+                  >
+                    {cat.showInNav !== false ? 'In Navbar' : 'Hidden from Navbar'}
+                  </span>
                 </div>
-                <p className="mt-2 text-[11px] text-gray-500">
-                  Retail: {cat.showOnRetail !== false ? 'Visible' : 'Hidden'}
-                  <span className="mx-1.5 text-gray-300">|</span>
-                  Wholesale: {cat.showOnWholesale !== false ? 'Visible' : 'Hidden'}
-                </p>
               </div>
 
               <div className="pt-4 border-t border-gray-100 mt-4 flex items-center justify-between">
@@ -299,6 +358,9 @@ export default function CategoriesPage() {
         size="lg"
       >
         <form onSubmit={handleFormSubmit} className="space-y-5 text-xs sm:text-sm max-h-[75vh] overflow-y-auto pr-1">
+          {formError && (
+            <Alert type="error" message={formError} onClose={() => setFormError('')} />
+          )}
           {/* Basic Information */}
           <div className="space-y-3 bg-gray-50/70 p-4 rounded-xl border border-gray-200">
             <h4 className="text-xs font-bold uppercase tracking-wider text-gray-700">Basic Information</h4>
@@ -371,6 +433,7 @@ export default function CategoriesPage() {
               <ImageUploadField
                 label="Desktop Banner Image"
                 value={formData.bannerUrl}
+                aspectRatio={16 / 5}
                 onChange={(url) => setFormData((prev) => ({ ...prev, bannerUrl: url }))}
                 onUploadFile={async (file, onProgress) => {
                   const res = await uploadCategoryImage(file, onProgress);
@@ -380,6 +443,7 @@ export default function CategoriesPage() {
               <ImageUploadField
                 label="Mobile Banner Image (Optional)"
                 value={formData.mobileBannerUrl}
+                aspectRatio={16 / 9}
                 onChange={(url) => setFormData((prev) => ({ ...prev, mobileBannerUrl: url }))}
                 onUploadFile={async (file, onProgress) => {
                   const res = await uploadCategoryImage(file, onProgress);
@@ -391,6 +455,7 @@ export default function CategoriesPage() {
               <ImageUploadField
                 label="Category Thumbnail"
                 value={formData.imageUrl}
+                aspectRatio={1}
                 onChange={(url) => setFormData((prev) => ({ ...prev, imageUrl: url }))}
                 onUploadFile={async (file, onProgress) => {
                   const res = await uploadCategoryImage(file, onProgress);
@@ -406,34 +471,80 @@ export default function CategoriesPage() {
             </div>
           </div>
 
-          {/* Display Settings */}
-          <div className="space-y-3 bg-white p-4 rounded-xl border border-gray-200">
+          {/* Storefront Visibility */}
+          <div className="space-y-3 bg-pink-50/40 p-4 rounded-xl border border-pink-200/80">
             <div>
-              <h4 className="text-sm font-semibold text-gray-900">Storefront Visibility</h4>
-              <p className="text-xs text-gray-500 mt-1">
-                Choose where this category will be displayed. You can select one or both storefronts.
+              <h4 className="text-sm font-semibold text-gray-900">Storefront Visibility *</h4>
+              <p className="text-xs text-gray-600 mt-1">
+                Choose where this category will be displayed. You must select Retail, Wholesale, or both.
               </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2.5 cursor-pointer text-sm text-gray-700">
+              <label
+                className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-3 cursor-pointer text-sm transition ${
+                  formData.showOnRetail
+                    ? 'bg-white border-pink-400 ring-2 ring-pink-200/70 text-gray-900 font-semibold'
+                    : 'bg-white/70 border-gray-200 text-gray-600 hover:border-gray-300'
+                }`}
+              >
                 <input
                   type="checkbox"
-                  checked={formData.showOnRetail}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, showOnRetail: e.target.checked }))}
-                  className="rounded text-primary-600 focus:ring-primary-500"
+                  checked={Boolean(formData.showOnRetail)}
+                  onChange={(e) => {
+                    setFormData((prev) => ({ ...prev, showOnRetail: e.target.checked }));
+                    setFormError('');
+                  }}
+                  className="rounded text-pink-600 focus:ring-pink-500 h-4 w-4"
                 />
-                <span>Show on Retail</span>
+                <div>
+                  <span className="text-xs font-bold block">Retail</span>
+                  <span className="text-[10px] text-gray-500 font-normal">Show in Retail storefront</span>
+                </div>
               </label>
-              <label className="flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2.5 cursor-pointer text-sm text-gray-700">
+              <label
+                className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-3 cursor-pointer text-sm transition ${
+                  formData.showOnWholesale
+                    ? 'bg-white border-amber-400 ring-2 ring-amber-200/70 text-gray-900 font-semibold'
+                    : 'bg-white/70 border-gray-200 text-gray-600 hover:border-gray-300'
+                }`}
+              >
                 <input
                   type="checkbox"
-                  checked={formData.showOnWholesale}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, showOnWholesale: e.target.checked }))}
-                  className="rounded text-primary-600 focus:ring-primary-500"
+                  checked={Boolean(formData.showOnWholesale)}
+                  onChange={(e) => {
+                    setFormData((prev) => ({ ...prev, showOnWholesale: e.target.checked }));
+                    setFormError('');
+                  }}
+                  className="rounded text-amber-600 focus:ring-amber-500 h-4 w-4"
                 />
-                <span>Show on Wholesale</span>
+                <div>
+                  <span className="text-xs font-bold block">Wholesale</span>
+                  <span className="text-[10px] text-gray-500 font-normal">Show in Wholesale storefront</span>
+                </div>
               </label>
             </div>
+            <label
+              className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-3 cursor-pointer text-sm transition ${
+                formData.showInNav
+                  ? 'bg-white border-emerald-400 ring-2 ring-emerald-200/70 text-gray-900 font-semibold'
+                  : 'bg-white/70 border-gray-200 text-gray-600 hover:border-gray-300'
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={Boolean(formData.showInNav)}
+                onChange={(e) => setFormData((prev) => ({ ...prev, showInNav: e.target.checked }))}
+                className="rounded text-emerald-600 focus:ring-emerald-500 h-4 w-4"
+              />
+              <div>
+                <span className="text-xs font-bold block">Show in Navbar</span>
+                <span className="text-[10px] text-gray-500 font-normal">
+                  {formData.showInNav
+                    ? 'Yes, show this category in Navbar (auto-moves overflow to More).'
+                    : 'No, keep this category hidden from Navbar.'}
+                </span>
+              </div>
+            </label>
           </div>
 
           {/* Display Settings */}
@@ -456,7 +567,6 @@ export default function CategoriesPage() {
                 ['showBanner', 'Show Category Banner'],
                 ['showDescription', 'Show Category Description'],
                 ['isFeatured', 'Featured Category'],
-                ['showInNav', 'Show in Main Navigation'],
               ].map(([key, label]) => (
                 <label key={key} className="flex items-center gap-2 cursor-pointer text-gray-700 font-medium">
                   <input
@@ -549,16 +659,46 @@ export default function CategoriesPage() {
             <div className="w-12 h-12 bg-red-100 text-red-600 rounded-2xl flex items-center justify-center mx-auto">
               <AlertTriangle size={26} />
             </div>
-            <div className="text-center">
+            <div className="text-center space-y-2">
               <h3 className="font-bold text-gray-900 text-base">
                 Delete "{selectedCategory.name}"?
               </h3>
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-pink-50 text-pink-800 border border-pink-200">
+                Visibility: {getVisibilityLabel(selectedCategory)}
+              </div>
               {selectedCategory.productCount > 0 ? (
-                <div className="mt-2 p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800 text-left">
-                  <span className="font-bold block mb-1">SAFEGUARD WARNING:</span>
-                  This category is currently assigned to{' '}
-                  <span className="font-black">{selectedCategory.productCount} product(s)</span>.
-                  ClothMart prevents deleting categories that have active products to avoid orphaned items. Please reassign or delete the products first.
+                <div className="mt-2 p-3.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800 text-left space-y-2.5">
+                  <div>
+                    <span className="font-bold block mb-1">SAFEGUARD WARNING:</span>
+                    This category is currently assigned to{' '}
+                    <span className="font-black">{selectedCategory.productCount} product(s)</span>.
+                    ClothMart never silently deletes products when removing a category.
+                  </div>
+                  {categories.filter((c) => c.id !== selectedCategory.id).length > 0 ? (
+                    <div className="space-y-1">
+                      <label className="block font-bold text-red-900">
+                        Move all {selectedCategory.productCount} product(s) to another category before deleting:
+                      </label>
+                      <select
+                        value={reassignTargetId}
+                        onChange={(e) => setReassignTargetId(e.target.value)}
+                        className="input py-2 text-xs bg-white border-red-300"
+                      >
+                        <option value="">-- Select target category --</option>
+                        {categories
+                          .filter((c) => c.id !== selectedCategory.id)
+                          .map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name} ({getVisibilityLabel(c)})
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+                  ) : (
+                    <p className="text-[11px] font-semibold">
+                      Create another category first so these products can be reassigned safely.
+                    </p>
+                  )}
                 </div>
               ) : (
                 <p className="text-xs text-gray-500 mt-1">
@@ -580,10 +720,17 @@ export default function CategoriesPage() {
                 variant="primary"
                 size="sm"
                 onClick={handleConfirmDelete}
-                disabled={actionLoading || selectedCategory.productCount > 0}
+                disabled={
+                  actionLoading ||
+                  (selectedCategory.productCount > 0 && !reassignTargetId)
+                }
                 className="bg-red-600 hover:bg-red-700 font-bold disabled:opacity-50"
               >
-                {actionLoading ? 'Deleting...' : 'Confirm Delete'}
+                {actionLoading
+                  ? 'Deleting...'
+                  : selectedCategory.productCount > 0
+                  ? 'Move Products & Delete'
+                  : 'Confirm Delete'}
               </Button>
             </div>
           </div>

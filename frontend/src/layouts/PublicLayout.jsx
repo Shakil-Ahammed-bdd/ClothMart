@@ -1,19 +1,40 @@
 // frontend/src/layouts/PublicLayout.jsx
 // Main public layout wrapping storefront pages with Navbar and Footer.
 
-import { Outlet, Link } from 'react-router-dom';
+import { useState, useCallback } from 'react';
+import { Outlet, Link, useLocation } from 'react-router-dom';
 import { ShieldCheck, ArrowLeft, ShoppingBag, Building2 } from 'lucide-react';
 import Navbar from '../components/common/Navbar.jsx';
 import Footer from '../components/common/Footer.jsx';
-import WhatsAppSupportWidget from '../components/common/WhatsAppSupportWidget.jsx';
+import LiveChatWidget from '../components/common/LiveChatWidget.jsx';
+import IntroAnimation, { shouldPlayIntro } from '../components/common/IntroAnimation.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
 export default function PublicLayout() {
   const { isAdmin } = useAuth();
+  const location = useLocation();
+  const skipPageTransition = /^\/(checkout|login|register|forgot-password)/i.test(location.pathname);
+  const [introPhase, setIntroPhase] = useState(() => (shouldPlayIntro() ? 'playing' : 'done'));
+
+  const handleStartTransition = useCallback(() => {
+    setIntroPhase('transitioning');
+  }, []);
+
+  const handleIntroComplete = useCallback(() => {
+    setIntroPhase('done');
+  }, []);
+
+  const isIntroPlaying = introPhase === 'playing';
+  const isIntroActive = introPhase !== 'done';
 
   return (
-    <div className="min-h-screen flex flex-col bg-gray-50">
-      <Navbar />
+    <div className="min-h-screen flex flex-col bg-gray-50 overflow-x-clip pb-24 lg:pb-0">
+      <IntroAnimation
+        phase={introPhase}
+        onStartTransition={handleStartTransition}
+        onComplete={handleIntroComplete}
+      />
+      <Navbar hideLogoDuringIntro={isIntroPlaying} />
       {isAdmin && (
         <div className="bg-purple-950 text-white border-b border-purple-800 px-4 py-2 text-xs">
           <div className="container-page flex flex-wrap items-center justify-between gap-2">
@@ -44,11 +65,30 @@ export default function PublicLayout() {
           </div>
         </div>
       )}
-      <main className="flex-1">
-        <Outlet />
+      <main
+        className={`flex-1 ${isIntroActive ? 'will-change-transform' : ''}`}
+        style={
+          isIntroActive
+            ? {
+                transform: isIntroPlaying ? 'translate3d(0, 40px, 0)' : 'translate3d(0, 0, 0)',
+                opacity: isIntroPlaying ? 0 : 1,
+                transition:
+                  introPhase === 'transitioning'
+                    ? 'transform 850ms cubic-bezier(0.22, 1, 0.36, 1), opacity 850ms ease'
+                    : 'none',
+              }
+            : undefined
+        }
+      >
+        <div
+          key={skipPageTransition ? 'static-route' : location.pathname}
+          className={!skipPageTransition && !isIntroActive ? 'cm-page-enter' : ''}
+        >
+          <Outlet />
+        </div>
       </main>
       <Footer />
-      <WhatsAppSupportWidget />
+      <LiveChatWidget />
     </div>
   );
 }

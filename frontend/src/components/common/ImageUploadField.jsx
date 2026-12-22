@@ -4,6 +4,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { Upload, RefreshCw, X, Image as ImageIcon, CheckCircle2 } from 'lucide-react';
 import Alert from './Alert.jsx';
+import UniversalImageEditor from './UniversalImageEditor.jsx';
 
 const ALLOWED_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
 const MAX_SIZE_BYTES = 5 * 1024 * 1024;
@@ -14,6 +15,9 @@ export default function ImageUploadField({
   onChange,
   onUploadFile,
   helperText = 'JPG, JPEG, PNG, or WebP (max 5 MB)',
+  aspectRatio = 1,
+  allowAspectSwitch = true,
+  enableEditor = true,
 }) {
   const fileInputRef = useRef(null);
   const [uploading, setUploading] = useState(false);
@@ -21,6 +25,7 @@ export default function ImageUploadField({
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [localPreview, setLocalPreview] = useState('');
+  const [pendingFile, setPendingFile] = useState(null);
   const previewRef = useRef('');
 
   const clearLocalPreview = () => {
@@ -33,26 +38,8 @@ export default function ImageUploadField({
     if (previewRef.current) URL.revokeObjectURL(previewRef.current);
   }, []);
 
-  const handleFileChange = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
-    setError('');
-    setSuccessMsg('');
-
-    if (!ALLOWED_TYPES.has((file.type || '').toLowerCase())) {
-      setError('Unsupported format. Allowed: JPG, JPEG, PNG, WebP.');
-      return;
-    }
-    if (file.size > MAX_SIZE_BYTES) {
-      setError('Image exceeds the 5 MB file size limit.');
-      return;
-    }
-
-    if (import.meta.env.DEV) {
-      console.debug('[image-upload] File selected', { label, name: file.name, type: file.type, size: file.size });
-    }
+  const uploadProcessedFile = async (file) => {
+    setPendingFile(null);
     clearLocalPreview();
     const previewUrl = URL.createObjectURL(file);
     previewRef.current = previewUrl;
@@ -81,6 +68,31 @@ export default function ImageUploadField({
     } finally {
       setUploading(false);
     }
+  };
+
+  const handleFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setError('');
+    setSuccessMsg('');
+
+    if (!ALLOWED_TYPES.has((file.type || '').toLowerCase())) {
+      setError('Unsupported format. Allowed: JPG, JPEG, PNG, WebP.');
+      return;
+    }
+    if (file.size > MAX_SIZE_BYTES) {
+      setError('Image exceeds the 5 MB file size limit.');
+      return;
+    }
+
+    if (enableEditor) {
+      setPendingFile(file);
+      return;
+    }
+
+    await uploadProcessedFile(file);
   };
 
   return (
@@ -151,6 +163,16 @@ export default function ImageUploadField({
           No image uploaded
         </div>
       )}
+
+      <UniversalImageEditor
+        isOpen={Boolean(pendingFile)}
+        file={pendingFile}
+        initialAspectRatio={aspectRatio}
+        allowAspectSwitch={allowAspectSwitch}
+        title={`Edit ${label}`}
+        onCancel={() => setPendingFile(null)}
+        onApply={uploadProcessedFile}
+      />
     </div>
   );
 }

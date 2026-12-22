@@ -2,7 +2,11 @@
 // Business logic for product categories: customer listing and admin CRUD with safe deletion.
 
 import prisma from '../config/prismaClient.js';
-import { getCategoryVisibilityWhere, parseCategoryVisibility } from '../utils/categoryVisibility.js';
+import {
+  assertAtLeastOneStorefront,
+  getCategoryVisibilityWhere,
+  parseCategoryVisibility,
+} from '../utils/categoryVisibility.js';
 
 // Fallback seed categories if DB is offline during local development or unit testing
 export const DEFAULT_CATEGORIES = [
@@ -34,7 +38,7 @@ export const getAllCategories = async () => {
   try {
     const categories = await prisma.category.findMany({
       where: getCategoryVisibilityWhere('RETAIL'),
-      orderBy: { sortOrder: 'asc' },
+      orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
       select: {
         id: true,
         name: true,
@@ -57,7 +61,7 @@ export const getAllCategories = async () => {
         seoKeywords: true,
         sortOrder: true,
         _count: {
-          select: { products: true },
+          select: { products: { where: { isActive: true, showOnRetail: true } } },
         },
       },
     });
@@ -115,7 +119,7 @@ export const getCategoryBySlug = async (slug) => {
     const found = await prisma.category.findUnique({
       where: { slug: candidate },
       include: {
-        _count: { select: { products: { where: { isActive: true } } } },
+        _count: { select: { products: { where: { isActive: true, showOnRetail: true } } } },
         parent: { select: { id: true, name: true, slug: true } },
         children: {
           where: { isActive: true, showOnRetail: true },
@@ -127,7 +131,7 @@ export const getCategoryBySlug = async (slug) => {
             imageUrl: true,
             showOnRetail: true,
             showOnWholesale: true,
-            _count: { select: { products: { where: { isActive: true } } } },
+            _count: { select: { products: { where: { isActive: true, showOnRetail: true } } } },
           },
         },
       },
@@ -182,9 +186,9 @@ export const getCategoryBySlug = async (slug) => {
 /**
  * Admin: Get all categories with pagination, search, and active/inactive status
  */
-export const getAdminCategories = async ({ search, page = 1, limit = 20 } = {}) => {
+export const getAdminCategories = async ({ search, page = 1, limit = 50 } = {}) => {
   const pageNum = Math.max(1, parseInt(page, 10) || 1);
-  const limitNum = Math.min(50, Math.max(1, parseInt(limit, 10) || 20));
+  const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 50));
   const skip = (pageNum - 1) * limitNum;
 
   try {
@@ -198,7 +202,7 @@ export const getAdminCategories = async ({ search, page = 1, limit = 20 } = {}) 
         where,
         skip,
         take: limitNum,
-        orderBy: { sortOrder: 'asc' },
+        orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
         include: {
           _count: { select: { products: true } },
         },
@@ -290,6 +294,9 @@ export const createCategory = async (data) => {
   }
 
   const slug = data.slug ? slugify(data.slug) : slugify(name);
+  const parsedShowOnRetail = parseCategoryVisibility(showOnRetail, 'showOnRetail', true);
+  const parsedShowOnWholesale = parseCategoryVisibility(showOnWholesale, 'showOnWholesale', true);
+  assertAtLeastOneStorefront(parsedShowOnRetail, parsedShowOnWholesale, 'category');
 
   try {
     const existing = await prisma.category.findFirst({
@@ -319,8 +326,8 @@ export const createCategory = async (data) => {
         showDescription: showDescription !== undefined ? Boolean(showDescription) : true,
         isFeatured: isFeatured !== undefined ? Boolean(isFeatured) : false,
         showInNav: showInNav !== undefined ? Boolean(showInNav) : true,
-        showOnRetail: parseCategoryVisibility(showOnRetail, 'showOnRetail', true),
-        showOnWholesale: parseCategoryVisibility(showOnWholesale, 'showOnWholesale', true),
+        showOnRetail: parsedShowOnRetail,
+        showOnWholesale: parsedShowOnWholesale,
         seoTitle: seoTitle?.trim() || null,
         seoDescription: seoDescription?.trim() || null,
         seoKeywords: seoKeywords?.trim() || null,
@@ -332,22 +339,12 @@ export const createCategory = async (data) => {
     return category;
   } catch (err) {
     if (err.statusCode) throw err;
-
-    const newCat = {
-      id: Date.now(),
-      name: name.trim(),
-      slug,
-      description: description || null,
-      imageUrl: imageUrl || null,
-      sortOrder: sortOrder ? parseInt(sortOrder, 10) : 0,
-      isActive: isActive !== undefined ? Boolean(isActive) : true,
-      showOnRetail: parseCategoryVisibility(showOnRetail, 'showOnRetail', true),
-      showOnWholesale: parseCategoryVisibility(showOnWholesale, 'showOnWholesale', true),
-      productCount: 0,
-      createdAt: new Date().toISOString(),
-    };
-    fallbackCategoriesList.push(newCat);
-    return newCat;
+    if (err.code === 'P2002') {
+      const dupErr = new Error('A category with this name or slug already exists');
+      dupErr.statusCode = 409;
+      throw dupErr;
+    }
+    throw err;
   }
 };
 
@@ -363,6 +360,13 @@ export const updateCategory = async (id, data) => {
   }
 
   try {
+    const existing = await prisma.category.findUnique({ where: { id: categoryId } });
+    if (!existing) {
+      const err404 = new Error('Category not found');
+      err404.statusCode = 404;
+      throw err404;
+    }
+
     const updateData = {};
     if (data.name !== undefined) updateData.name = data.name.trim();
     if (data.slug !== undefined && data.slug.trim()) {
@@ -381,12 +385,22 @@ export const updateCategory = async (id, data) => {
     if (data.showDescription !== undefined) updateData.showDescription = Boolean(data.showDescription);
     if (data.isFeatured !== undefined) updateData.isFeatured = Boolean(data.isFeatured);
     if (data.showInNav !== undefined) updateData.showInNav = Boolean(data.showInNav);
-    if (data.showOnRetail !== undefined) {
-      updateData.showOnRetail = parseCategoryVisibility(data.showOnRetail, 'showOnRetail');
+
+    const nextShowOnRetail =
+      data.showOnRetail !== undefined
+        ? parseCategoryVisibility(data.showOnRetail, 'showOnRetail')
+        : existing.showOnRetail;
+    const nextShowOnWholesale =
+      data.showOnWholesale !== undefined
+        ? parseCategoryVisibility(data.showOnWholesale, 'showOnWholesale')
+        : existing.showOnWholesale;
+
+    if (data.showOnRetail !== undefined || data.showOnWholesale !== undefined) {
+      assertAtLeastOneStorefront(nextShowOnRetail, nextShowOnWholesale, 'category');
+      updateData.showOnRetail = nextShowOnRetail;
+      updateData.showOnWholesale = nextShowOnWholesale;
     }
-    if (data.showOnWholesale !== undefined) {
-      updateData.showOnWholesale = parseCategoryVisibility(data.showOnWholesale, 'showOnWholesale');
-    }
+
     if (data.seoTitle !== undefined) updateData.seoTitle = data.seoTitle?.trim() || null;
     if (data.seoDescription !== undefined) updateData.seoDescription = data.seoDescription?.trim() || null;
     if (data.seoKeywords !== undefined) updateData.seoKeywords = data.seoKeywords?.trim() || null;
@@ -399,6 +413,7 @@ export const updateCategory = async (id, data) => {
     });
     return updated;
   } catch (err) {
+    if (err.statusCode) throw err;
     if (err.code === 'P2002') {
       const conflictErr = new Error('A category with this name or slug already exists');
       conflictErr.statusCode = 409;
@@ -417,7 +432,7 @@ export const updateCategory = async (id, data) => {
  * Admin: Delete category with SAFE DELETION CHECK.
  * Prevents unsafe deletion of categories associated with products.
  */
-export const deleteCategory = async (id) => {
+export const deleteCategory = async (id, options = {}) => {
   const categoryId = parseInt(id, 10);
   if (isNaN(categoryId)) {
     const err = new Error('Invalid category ID');
@@ -425,51 +440,96 @@ export const deleteCategory = async (id) => {
     throw err;
   }
 
+  const rawTarget = options?.reassignToCategoryId;
+  const hasTarget = rawTarget !== undefined && rawTarget !== null && String(rawTarget).trim() !== '';
+  const targetCategoryId = hasTarget ? parseInt(rawTarget, 10) : null;
+
+  if (hasTarget && (isNaN(targetCategoryId) || targetCategoryId <= 0)) {
+    const err = new Error('Invalid target category ID for product reassignment.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  if (targetCategoryId !== null && targetCategoryId === categoryId) {
+    const err = new Error('Cannot reassign products to the same category being deleted.');
+    err.statusCode = 400;
+    throw err;
+  }
+
   try {
-    // 1. Check if category exists
-    const category = await prisma.category.findUnique({
-      where: { id: categoryId },
-      include: {
-        _count: { select: { products: true } },
-      },
+    return await prisma.$transaction(async (tx) => {
+      const category = await tx.category.findUnique({
+        where: { id: categoryId },
+        include: {
+          _count: { select: { products: true } },
+        },
+      });
+
+      if (!category) {
+        const err = new Error('Category not found');
+        err.statusCode = 404;
+        throw err;
+      }
+
+      const productCount = category._count.products;
+      let reassignedCount = 0;
+
+      if (productCount > 0) {
+        if (!targetCategoryId) {
+          const err = new Error(
+            `Cannot delete category "${category.name}" because it is currently assigned to ${productCount} product(s). Please reassign these products to another category first.`
+          );
+          err.statusCode = 400;
+          throw err;
+        }
+
+        const targetCategory = await tx.category.findUnique({
+          where: { id: targetCategoryId },
+        });
+        if (!targetCategory) {
+          const err = new Error('The selected target category for reassignment does not exist.');
+          err.statusCode = 404;
+          throw err;
+        }
+
+        const updatedProducts = await tx.product.updateMany({
+          where: { categoryId },
+          data: { categoryId: targetCategoryId },
+        });
+        reassignedCount = updatedProducts.count;
+      }
+
+      // Detach child categories safely (also handled by ON DELETE SET NULL)
+      await tx.category.updateMany({
+        where: { parentId: categoryId },
+        data: { parentId: null },
+      });
+
+      await tx.category.delete({ where: { id: categoryId } });
+
+      return {
+        success: true,
+        reassignedCount,
+        message:
+          reassignedCount > 0
+            ? `Moved ${reassignedCount} product(s) and deleted category "${category.name}" successfully.`
+            : `Category "${category.name}" deleted successfully.`,
+      };
     });
-
-    if (!category) {
-      const err = new Error('Category not found');
-      err.statusCode = 404;
-      throw err;
-    }
-
-    // 2. CRITICAL SAFEGUARD: Prevent deletion if products belong to this category
-    if (category._count.products > 0) {
-      const err = new Error(
-        `Cannot delete category "${category.name}" because it is currently assigned to ${category._count.products} product(s). Please reassign or delete these products first.`
-      );
-      err.statusCode = 400;
-      throw err;
-    }
-
-    await prisma.category.delete({ where: { id: categoryId } });
-    return { success: true, message: `Category "${category.name}" deleted successfully.` };
   } catch (err) {
     if (err.statusCode) throw err;
-
-    const cat = fallbackCategoriesList.find((c) => c.id === categoryId);
-    if (!cat) {
+    if (err.code === 'P2025') {
       const err404 = new Error('Category not found');
       err404.statusCode = 404;
       throw err404;
     }
-
-    if (cat.productCount > 0) {
-      const errSafe = new Error(
-        `Cannot delete category "${cat.name}" because it is currently assigned to ${cat.productCount} product(s). Please reassign or delete these products first.`
+    if (err.code === 'P2003') {
+      const fkErr = new Error(
+        'Cannot delete this category because it is still referenced by existing products or records.'
       );
-      errSafe.statusCode = 400;
-      throw errSafe;
+      fkErr.statusCode = 409;
+      throw fkErr;
     }
-
-    fallbackCategoriesList = fallbackCategoriesList.filter((c) => c.id !== categoryId);
-    return { success: true, message: `Category "${cat.name}" deleted successfully.` };
+    throw err;
   }
 };

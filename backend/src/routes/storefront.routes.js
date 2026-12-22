@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { getStoreSettings } from '../services/admin.service.js';
 import { getPublicBanners } from '../services/banner.service.js';
 import { subscribeNewsletter } from '../services/returnSupport.service.js';
+import { getPublicFooterLinks, getPublicPageContent } from '../services/footerContent.service.js';
 import { sendSuccess } from '../utils/apiResponse.js';
 
 const router = Router();
@@ -39,6 +40,24 @@ router.get('/banners', async (_req, res, next) => {
   try {
     const banners = await getPublicBanners('RETAIL');
     return sendSuccess(res, banners, 'Retail banners retrieved');
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/footer-links', async (req, res, next) => {
+  try {
+    const links = await getPublicFooterLinks(req.query.storefront || 'RETAIL');
+    return sendSuccess(res, links, 'Footer links retrieved');
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/pages/:slug', async (req, res, next) => {
+  try {
+    const page = await getPublicPageContent(req.params.slug);
+    return sendSuccess(res, page, page ? 'Page content retrieved' : 'No custom content');
   } catch (err) {
     next(err);
   }

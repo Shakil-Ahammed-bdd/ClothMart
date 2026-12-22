@@ -189,9 +189,19 @@ export const getFinanceOverview = async () => {
   };
 };
 
+const FINANCE_ENTITY_TYPES = [
+  'BusinessInvestment',
+  'BusinessExpense',
+  'ProductProcurement',
+  'FinanceCashEntry',
+];
+
 // ── Audit Logs ───────────────────────────────────────────────────────
-export const listAuditLogs = async () => {
+export const listAuditLogs = async ({ includeFinance = false } = {}) => {
   return prisma.auditLog.findMany({
+    ...(includeFinance
+      ? {}
+      : { where: { entityType: { notIn: FINANCE_ENTITY_TYPES } } }),
     orderBy: { createdAt: 'desc' },
     take: 100,
     include: {

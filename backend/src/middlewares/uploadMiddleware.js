@@ -13,6 +13,7 @@ export const BANNERS_UPLOAD_DIR = path.resolve(process.cwd(), 'uploads', 'banner
 export const REVIEWS_UPLOAD_DIR = path.resolve(process.cwd(), 'uploads', 'reviews');
 export const RETURNS_UPLOAD_DIR = path.resolve(process.cwd(), 'uploads', 'returns');
 export const AVATARS_UPLOAD_DIR = path.resolve(process.cwd(), 'uploads', 'avatars');
+export const SUPPORT_UPLOAD_DIR = path.resolve(process.cwd(), 'uploads', 'support');
 
 const ensureUploadDir = (dir) => {
   if (!fs.existsSync(dir)) {
@@ -236,5 +237,115 @@ export const handleReturnImageUpload = (req, res, next) => {
 export const handleAvatarImageUpload = (req, res, next) => {
   avatarUploader.single('image')(req, res, (err) => {
     handleMulterResult(req, res, next, err, req.file ? [req.file] : [], 'avatar');
+  });
+};
+
+// ── Support Chat Attachment Uploader (Images, PDF, Office docs; no executables) ──
+const SUPPORT_ALLOWED_MIMES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'application/pdf',
+  'text/plain',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+]);
+const SUPPORT_ALLOWED_EXTS = new Set([
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.webp',
+  '.pdf',
+  '.txt',
+  '.doc',
+  '.docx',
+]);
+
+const makeSupportFilename = (file) => {
+  const ext = path.extname(file.originalname || '').toLowerCase();
+  const safeExt = SUPPORT_ALLOWED_EXTS.has(ext) ? ext : '.bin';
+  const token = crypto.randomBytes(8).toString('hex');
+  return `support-${Date.now()}-${token}${safeExt}`;
+};
+
+const supportAttachmentStorage = isServerlessRuntime()
+  ? multer.memoryStorage()
+  : multer.diskStorage({
+      destination: (_req, _file, cb) => {
+        ensureUploadDir(SUPPORT_UPLOAD_DIR);
+        cb(null, SUPPORT_UPLOAD_DIR);
+      },
+      filename: (_req, file, cb) => cb(null, makeSupportFilename(file)),
+    });
+
+const supportAttachmentUploader = multer({
+  storage: supportAttachmentStorage,
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const mime = (file.mimetype || '').toLowerCase();
+    if (!SUPPORT_ALLOWED_MIMES.has(mime) || !SUPPORT_ALLOWED_EXTS.has(ext)) {
+      const err = new Error('Unsupported attachment type. Allowed: JPG, PNG, WebP, PDF, TXT, DOC, DOCX.');
+      err.statusCode = 400;
+      return cb(err);
+    }
+    cb(null, true);
+  },
+  limits: {
+    fileSize: 5 * 1024 * 1024, // 5 MB max
+    files: 1,
+  },
+});
+
+const verifyPdfMagicBytes = async (file) => {
+  let buf;
+  if (Buffer.isBuffer(file?.buffer)) {
+    buf = file.buffer.subarray(0, 5);
+  } else {
+    const fh = await fs.promises.open(file?.path, 'r');
+    try {
+      buf = Buffer.alloc(5);
+      await fh.read(buf, 0, 5, 0);
+    } finally {
+      await fh.close();
+    }
+  }
+  return buf.toString('ascii', 0, 4) === '%PDF';
+};
+
+export const handleSupportAttachmentUpload = (req, res, next) => {
+  supportAttachmentUploader.single('file')(req, res, async (err) => {
+    if (err) {
+      if (err instanceof multer.MulterError) {
+        if (err.code === 'LIMIT_FILE_SIZE') {
+          return sendError(res, 'Attachment size exceeds the 5 MB limit.', 400);
+        }
+        return sendError(res, `Upload error: ${err.message}`, 400);
+      }
+      return sendError(res, err.message || 'Invalid attachment upload.', err.statusCode || 400);
+    }
+    if (!req.file) return sendError(res, 'Please select a file to upload.', 400);
+    try {
+      const ext = path.extname(req.file.originalname || '').toLowerCase();
+      if (['.jpg', '.jpeg', '.png', '.webp'].includes(ext)) {
+        const ok = await verifyImageMagicBytes(req.file);
+        if (!ok) {
+          if (req.file.path) await fs.promises.unlink(req.file.path).catch(() => {});
+          return sendError(res, 'Invalid or corrupted image file content.', 400);
+        }
+      } else if (ext === '.pdf') {
+        const ok = await verifyPdfMagicBytes(req.file);
+        if (!ok) {
+          if (req.file.path) await fs.promises.unlink(req.file.path).catch(() => {});
+          return sendError(res, 'Invalid or corrupted PDF file content.', 400);
+        }
+      }
+      if (!req.file.filename) {
+        req.file.filename = makeSupportFilename(req.file);
+      }
+      next();
+    } catch (verifyErr) {
+      next(verifyErr);
+    }
   });
 };

@@ -95,4 +95,121 @@
 
   .container-page { @apply max-w-7xl mx-auto px-4 sm:px-6 lg:px-8; }
   .section        { @apply py-12 md:py-16; }
+
+  /* ── ClothMart Subtle Motion System (transform + opacity only) ── */
+  .cm-page-enter {
+    animation: cmPageEnter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .cm-reveal {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+    transition: opacity 480ms cubic-bezier(0.22, 1, 0.36, 1),
+                transform 480ms cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: opacity, transform;
+  }
+
+  .cm-reveal-visible {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    will-change: auto;
+  }
+
+  .cm-chat-window-enter {
+    animation: cmChatWindowEnter 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    transform-origin: bottom right;
+  }
+
+  .cm-message-enter {
+    animation: cmMessageEnter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .cm-heart-pop {
+    animation: cmHeartPop 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .cm-skeleton {
+    background: linear-gradient(90deg, #f3f4f6 25%, #e5e7eb 50%, #f3f4f6 75%);
+    background-size: 200% 100%;
+    animation: cmShimmer 1.6s ease-in-out infinite;
+  }
+
+  .cm-link-underline {
+    position: relative;
+  }
+
+  .cm-link-underline::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -2px;
+    height: 1.5px;
+    background-color: currentColor;
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* Desktop hover-only product image & link micro-interactions (no touch hover lag) */
+  @media (hover: hover) and (pointer: fine) {
+    .cm-card-hover img {
+      transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .cm-card-hover:hover img {
+      transform: scale(1.03);
+    }
+    .cm-link-underline:hover::after {
+      transform: scaleX(1);
+    }
+  }
+}
+
+@keyframes cmPageEnter {
+  from { opacity: 0; transform: translate3d(0, 6px, 0); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes cmChatWindowEnter {
+  from { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.97); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes cmMessageEnter {
+  from { opacity: 0; transform: translate3d(0, 5px, 0); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes cmHeartPop {
+  0%   { transform: scale(1); }
+  50%  { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+
+@keyframes cmShimmer {
+  0%   { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* Respect system reduced-motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .cm-page-enter,
+  .cm-chat-window-enter,
+  .cm-message-enter,
+  .cm-heart-pop,
+  .cm-skeleton {
+    animation: none !important;
+  }
+  .cm-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+  .cm-card-hover img,
+  .cm-link-underline::after {
+    transition: none !important;
+  }
 }

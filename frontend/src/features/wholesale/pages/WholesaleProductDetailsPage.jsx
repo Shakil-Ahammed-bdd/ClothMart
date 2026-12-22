@@ -27,6 +27,7 @@ import * as wholesaleService from '../services/wholesaleService.js';
 import BulkQuantitySelector from '../components/BulkQuantitySelector.jsx';
 import WholesaleProductCard from '../components/WholesaleProductCard.jsx';
 import ProductReviewsSection from '../../products/components/ProductReviewsSection.jsx';
+import ProductImageLightbox from '../../products/components/ProductImageLightbox.jsx';
 import Loader from '../../../components/common/Loader.jsx';
 import Button from '../../../components/common/Button.jsx';
 import Modal from '../../../components/common/Modal.jsx';
@@ -292,12 +293,15 @@ export default function WholesaleProductDetailsPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* LEFT COLUMN (5 cols): Gallery + Thumbnails + Fullscreen Zoom */}
           <div className="lg:col-span-5 bg-white rounded-2xl border border-gray-200 p-4 shadow-sm">
-            <div className="relative aspect-square rounded-xl overflow-hidden bg-gray-100 group">
+            <div
+              className="relative aspect-square rounded-xl overflow-hidden bg-gray-100 cursor-zoom-in group"
+              onClick={() => setZoomOpen(true)}
+            >
               <img
                 src={activeImgUrl}
                 onError={(e) => { e.currentTarget.src = PRODUCT_IMAGE_PLACEHOLDER; }}
                 alt={product.name}
-                className="w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
+                className="w-full h-full object-contain object-center transition-transform duration-300 group-hover:scale-105"
               />
 
               {/* Top-left MOQ & Discount Pills */}
@@ -315,7 +319,7 @@ export default function WholesaleProductDetailsPage() {
               {/* Zoom Trigger */}
               <button
                 type="button"
-                onClick={() => setZoomOpen(true)}
+                onClick={(e) => { e.stopPropagation(); setZoomOpen(true); }}
                 aria-label="Zoom product image"
                 className="absolute bottom-3 right-3 bg-white/90 hover:bg-white text-gray-800 p-2 rounded-xl shadow-md transition"
               >
@@ -759,44 +763,15 @@ export default function WholesaleProductDetailsPage() {
         )}
       </div>
 
-      {/* Fullscreen Image Zoom Modal */}
-      <Modal
+      {/* Fullscreen Image Zoom Lightbox */}
+      <ProductImageLightbox
         isOpen={zoomOpen}
         onClose={() => setZoomOpen(false)}
+        images={gallery}
+        activeIndex={activeImgIdx}
+        onSelectIndex={setActiveImgIdx}
         title={product.name}
-        size="lg"
-      >
-        <div className="relative bg-gray-100 rounded-xl overflow-hidden">
-          <img
-            src={activeImgUrl}
-            onError={(e) => { e.currentTarget.src = PRODUCT_IMAGE_PLACEHOLDER; }}
-            alt={product.name}
-            className="w-full max-h-[75vh] object-contain mx-auto"
-          />
-          {gallery.length > 1 && (
-            <>
-              <button
-                type="button"
-                onClick={() =>
-                  setActiveImgIdx((i) => (i - 1 + gallery.length) % gallery.length)
-                }
-                aria-label="Previous image"
-                className="absolute left-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/90 shadow text-gray-800 hover:bg-white"
-              >
-                <ChevronLeft size={18} />
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveImgIdx((i) => (i + 1) % gallery.length)}
-                aria-label="Next image"
-                className="absolute right-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/90 shadow text-gray-800 hover:bg-white"
-              >
-                <ChevronRight size={18} />
-              </button>
-            </>
-          )}
-        </div>
-      </Modal>
+      />
     </div>
   );
 }

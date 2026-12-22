@@ -47,6 +47,7 @@ import ProtectedRoute, {
   GuestOrRetailRoute,
   WholesaleApplicantRoute,
   PublicAuthRoute,
+  SuperAdminRoute,
 } from '../components/common/ProtectedRoute.jsx';
 
 // Role Dashboards & Admin Pages
@@ -65,9 +66,11 @@ import AnalyticsPage from '../features/admin/pages/AnalyticsPage.jsx';
 import AdminNotificationsPage from '../features/admin/pages/AdminNotificationsPage.jsx';
 import AdminSettingsPage from '../features/admin/pages/AdminSettingsPage.jsx';
 import AdminEngagementPage from '../features/admin/pages/AdminEngagementPage.jsx';
+import AdminSupportChatPage from '../features/admin/pages/AdminSupportChatPage.jsx';
 import AdminCouponsPage from '../features/admin/pages/AdminCouponsPage.jsx';
 import AdminDeliveryPage from '../features/admin/pages/AdminDeliveryPage.jsx';
 import AdminFinancePage from '../features/admin/pages/AdminFinancePage.jsx';
+import BusinessFinancePage from '../features/admin/pages/BusinessFinancePage.jsx';
 import AdminWebsiteContentPage from '../features/admin/pages/AdminWebsiteContentPage.jsx';
 import AdminBannersPage from '../features/admin/pages/AdminBannersPage.jsx';
 import AdminAuditLogsPage from '../features/admin/pages/AdminAuditLogsPage.jsx';
@@ -294,7 +297,22 @@ export default function AppRoutes() {
         <Route path="wholesale-applications" element={<WholesaleApplicationsPage />} />
         <Route path="orders" element={<OrdersPage />} />
         <Route path="delivery" element={<AdminDeliveryPage />} />
-        <Route path="finance" element={<AdminFinancePage />} />
+        <Route
+          path="business-finance"
+          element={
+            <SuperAdminRoute>
+              <BusinessFinancePage />
+            </SuperAdminRoute>
+          }
+        />
+        <Route
+          path="finance"
+          element={
+            <SuperAdminRoute>
+              <AdminFinancePage />
+            </SuperAdminRoute>
+          }
+        />
         <Route path="coupons" element={<AdminCouponsPage />} />
         <Route path="website-content" element={<AdminWebsiteContentPage />} />
         <Route path="banners" element={<AdminBannersPage />} />
@@ -302,6 +320,7 @@ export default function AppRoutes() {
         <Route path="analytics" element={<AnalyticsPage />} />
         <Route path="notifications" element={<AdminNotificationsPage />} />
         <Route path="engagement" element={<AdminEngagementPage />} />
+        <Route path="support-chat" element={<AdminSupportChatPage />} />
         <Route path="audit-logs" element={<AdminAuditLogsPage />} />
         <Route path="settings" element={<AdminSettingsPage />} />
       </Route>

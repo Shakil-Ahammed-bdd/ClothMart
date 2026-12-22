@@ -19,6 +19,7 @@ import {
 import ImageUploadField from '../../../components/common/ImageUploadField.jsx';
 import Button from '../../../components/common/Button.jsx';
 import Input from '../../../components/common/Input.jsx';
+import FooterManagementSection from '../components/FooterManagementSection.jsx';
 
 export default function AdminWebsiteContentPage() {
   const [form, setForm] = useState(null);
@@ -232,6 +233,7 @@ export default function AdminWebsiteContentPage() {
                       <ImageUploadField
                         label="Banner Image (JPG, PNG, WebP)"
                         value={banner.imageUrl}
+                        aspectRatio={16 / 5}
                         onChange={(url) => handleUpdateBanner(idx, { imageUrl: url })}
                         onUploadFile={async (file, onProgress) => {
                           const res = await uploadBannerImage(file, onProgress);
@@ -379,6 +381,9 @@ export default function AdminWebsiteContentPage() {
           </Button>
         </div>
       </form>
+
+      {/* ── Footer Management (Policies & Support) & Rich-Text Policy Pages ── */}
+      <FooterManagementSection />
     </div>
   );
 }

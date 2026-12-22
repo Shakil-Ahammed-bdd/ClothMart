@@ -43,16 +43,26 @@ export const createWholesaleCategoriesHandler = (categoryModel = prisma.category
 
     const categories = await categoryModel.findMany({
       where: getCategoryVisibilityWhere('WHOLESALE'),
-      orderBy: { sortOrder: 'asc' },
+      orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
       select: {
         id: true,
         name: true,
         slug: true,
         imageUrl: true,
+        showInNav: true,
+        sortOrder: true,
         showOnRetail: true,
         showOnWholesale: true,
         _count: {
-          select: { products: { where: { isActive: true, wholesalePrice: { gt: 0 } } } },
+          select: {
+            products: {
+              where: {
+                isActive: true,
+                showOnWholesale: true,
+                wholesalePrice: { gt: 0 },
+              },
+            },
+          },
         },
       },
     });

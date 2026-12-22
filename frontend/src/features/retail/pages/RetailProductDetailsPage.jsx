@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import * as retailService from '../services/retailService.js';
 import ProductReviewsSection from '../../products/components/ProductReviewsSection.jsx';
+import ProductImageLightbox from '../../products/components/ProductImageLightbox.jsx';
 import Loader from '../../../components/common/Loader.jsx';
 import Button from '../../../components/common/Button.jsx';
 import Modal from '../../../components/common/Modal.jsx';
@@ -348,7 +349,7 @@ export default function RetailProductDetailsPage() {
                     src={activeImage || PRODUCT_IMAGE_PLACEHOLDER}
                     onError={(e) => { e.currentTarget.src = PRODUCT_IMAGE_PLACEHOLDER; }}
                     alt={product.name}
-                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    className="w-full h-full object-contain object-center transition-transform duration-300 group-hover:scale-105"
                   />
                   {hasDiscount && (
                     <span className="absolute top-3 left-3 bg-primary-600 text-white text-xs font-black px-2.5 py-1 rounded-full shadow">
@@ -896,12 +897,23 @@ export default function RetailProductDetailsPage() {
         </section>
       </div>
 
-      {/* Image Zoom Fullscreen Preview Modal */}
-      <Modal isOpen={zoomOpen} onClose={() => setZoomOpen(false)} title={product.name} size="lg">
-        <div className="flex justify-center bg-gray-100 rounded-xl overflow-hidden">
-          <img src={activeImage || PRODUCT_IMAGE_PLACEHOLDER} onError={(e) => { e.currentTarget.src = PRODUCT_IMAGE_PLACEHOLDER; }} alt={product.name} className="max-h-[75vh] w-auto object-contain" />
-        </div>
-      </Modal>
+      {/* Image Zoom Fullscreen Preview Lightbox */}
+      <ProductImageLightbox
+        isOpen={zoomOpen}
+        onClose={() => setZoomOpen(false)}
+        images={product.images || []}
+        activeIndex={Math.max(0, (product.images || []).findIndex((g) => g.url === activeImage))}
+        onSelectIndex={(nextIdxOrFn) => {
+          const imgs = product.images || [];
+          if (imgs.length === 0) return;
+          const currentIdx = Math.max(0, imgs.findIndex((g) => g.url === activeImage));
+          const resolvedIdx =
+            typeof nextIdxOrFn === 'function' ? nextIdxOrFn(currentIdx) : nextIdxOrFn;
+          const target = imgs[resolvedIdx];
+          if (target?.url) setActiveImage(target.url);
+        }}
+        title={product.name}
+      />
     </div>
   );
 }

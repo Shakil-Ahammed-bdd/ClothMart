@@ -77,8 +77,8 @@ const uploadFilesDirectOrLocally = async (kind, files, onUploadProgress, localUp
 };
 
 // ── 1. Dashboard Metrics ──────────────────────────────────────
-export const getDashboardStats = async () => {
-  const response = await api.get('/admin/dashboard-stats');
+export const getDashboardStats = async (params = {}) => {
+  const response = await api.get('/admin/dashboard-stats', { params });
   return response.data;
 };
 
@@ -170,6 +170,16 @@ export const deleteAdminBanner = async (id) => {
   return response.data;
 };
 
+// ── Footer Links & Website Page Content CMS ──────────────────
+export const getAdminFooterLinks = async () => (await api.get('/admin/footer-links')).data;
+export const createFooterLink = async (data) => (await api.post('/admin/footer-links', data)).data;
+export const updateFooterLink = async (id, data) => (await api.put(`/admin/footer-links/${id}`, data)).data;
+export const deleteFooterLink = async (id) => (await api.delete(`/admin/footer-links/${id}`)).data;
+export const reorderFooterLinks = async (orderedIds) => (await api.patch('/admin/footer-links/reorder', { orderedIds })).data;
+export const restoreDefaultFooterLinks = async () => (await api.post('/admin/footer-links/restore-defaults')).data;
+export const getAdminPageContents = async () => (await api.get('/admin/page-contents')).data;
+export const saveAdminPageContent = async (slug, data) => (await api.put(`/admin/page-contents/${slug}`, data)).data;
+
 export const updateProduct = async (id, data) => {
   const response = await api.put(`/admin/products/${id}`, data);
   return response.data;
@@ -196,8 +206,11 @@ export const updateCategory = async (id, data) => {
   return response.data;
 };
 
-export const deleteCategory = async (id) => {
-  const response = await api.delete(`/admin/categories/${id}`);
+export const deleteCategory = async (id, options = {}) => {
+  const payload = options?.reassignToCategoryId
+    ? { data: { reassignToCategoryId: options.reassignToCategoryId } }
+    : undefined;
+  const response = await api.delete(`/admin/categories/${id}`, payload);
   return response.data;
 };
 

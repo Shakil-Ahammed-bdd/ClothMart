@@ -41,6 +41,66 @@ export const createProductValidator = [
     .optional()
     .trim()
     .isLength({ max: 2000 }).withMessage('Description cannot exceed 2000 characters'),
+
+  body('showOnRetail')
+    .optional()
+    .custom((value) => value === true || value === false || value === 'true' || value === 'false')
+    .withMessage('showOnRetail must be a boolean value'),
+
+  body('showOnWholesale')
+    .optional()
+    .custom((value) => value === true || value === false || value === 'true' || value === 'false')
+    .withMessage('showOnWholesale must be a boolean value'),
+];
+
+export const updateProductValidator = [
+  body('name')
+    .optional()
+    .trim()
+    .isLength({ min: 3, max: 150 }).withMessage('Product name must be 3–150 characters'),
+
+  body('categoryId')
+    .optional()
+    .isInt({ min: 1 }).withMessage('Valid category ID is required'),
+
+  body('basePrice')
+    .optional({ nullable: true })
+    .isFloat({ min: 1 }).withMessage('Base price must be a positive number'),
+
+  body('retailDiscountPct')
+    .optional()
+    .isFloat({ min: 0, max: 100 }).withMessage('Retail discount must be between 0 and 100'),
+
+  body('wholesaleDiscountPct')
+    .optional()
+    .isFloat({ min: 0, max: 100 }).withMessage('Wholesale discount must be between 0 and 100'),
+
+  body('retailPrice')
+    .optional()
+    .isFloat({ min: 0 }).withMessage('Retail price must be a valid non-negative number'),
+
+  body('wholesalePrice')
+    .optional()
+    .isFloat({ min: 0 }).withMessage('Wholesale price must be a valid non-negative number'),
+
+  body('moq')
+    .optional()
+    .isInt({ min: 1 }).withMessage('MOQ must be at least 1 unit'),
+
+  body('description')
+    .optional()
+    .trim()
+    .isLength({ max: 2000 }).withMessage('Description cannot exceed 2000 characters'),
+
+  body('showOnRetail')
+    .optional()
+    .custom((value) => value === true || value === false || value === 'true' || value === 'false')
+    .withMessage('showOnRetail must be a boolean value'),
+
+  body('showOnWholesale')
+    .optional()
+    .custom((value) => value === true || value === false || value === 'true' || value === 'false')
+    .withMessage('showOnWholesale must be a boolean value'),
 ];
 
 export const createCategoryValidator = [

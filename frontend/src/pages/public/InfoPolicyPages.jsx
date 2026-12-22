@@ -6,16 +6,43 @@ import { Link } from 'react-router-dom';
 import { ShieldCheck, Truck, RefreshCw, HelpCircle, ChevronDown, ChevronUp } from 'lucide-react';
 import * as storefrontService from '../../services/storefrontService.js';
 
-function PolicyLayout({ title, subtitle, children }) {
+function PolicyLayout({ slug, title, subtitle, children }) {
+  const [cmsPage, setCmsPage] = useState(null);
+
+  useEffect(() => {
+    if (!slug) return;
+    let active = true;
+    storefrontService.getPublicPageContent(slug)
+      .then((res) => {
+        if (active && res.data?.isPublished && res.data?.contentHtml?.trim()) {
+          setCmsPage(res.data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [slug]);
+
+  const effectiveTitle = cmsPage?.title || title;
+  const effectiveSubtitle = cmsPage?.subtitle || subtitle;
+
   return (
     <div className="bg-gray-50 min-h-screen py-10">
       <div className="container-page max-w-4xl">
         <div className="card p-6 sm:p-10 space-y-6">
           <div className="pb-5 border-b border-gray-100">
-            <h1 className="text-2xl sm:text-3xl font-black text-gray-900">{title}</h1>
-            {subtitle && <p className="text-sm text-gray-500 mt-1">{subtitle}</p>}
+            <h1 className="text-2xl sm:text-3xl font-black text-gray-900">{effectiveTitle}</h1>
+            {effectiveSubtitle && <p className="text-sm text-gray-500 mt-1">{effectiveSubtitle}</p>}
           </div>
-          <div className="space-y-5 text-sm text-gray-700 leading-relaxed">{children}</div>
+          {cmsPage ? (
+            <div
+              className="space-y-4 text-sm text-gray-700 leading-relaxed prose prose-sm max-w-none prose-headings:font-bold prose-a:text-primary-600"
+              dangerouslySetInnerHTML={{ __html: cmsPage.contentHtml }}
+            />
+          ) : (
+            <div className="space-y-5 text-sm text-gray-700 leading-relaxed">{children}</div>
+          )}
         </div>
       </div>
     </div>
@@ -46,6 +73,7 @@ export function AboutUsPage() {
   const cfg = useStoreConfig();
   return (
     <PolicyLayout
+      slug="about"
       title={`About ${cfg.storeName}`}
       subtitle="Unifying modern retail apparel shopping and verified B2B wholesale trade in Bangladesh."
     >
@@ -104,7 +132,7 @@ export function FaqPage() {
   ];
 
   return (
-    <PolicyLayout title="Frequently Asked Questions" subtitle="Quick answers about shopping, delivery, wholesale, and exchanges.">
+    <PolicyLayout slug="faq" title="Frequently Asked Questions" subtitle="Quick answers about shopping, delivery, wholesale, and exchanges.">
       <div className="space-y-3">
         {faqs.map((item, idx) => {
           const open = openIdx === idx;
@@ -133,7 +161,7 @@ export function FaqPage() {
 export function ShippingPolicyPage() {
   const cfg = useStoreConfig();
   return (
-    <PolicyLayout title="Shipping Policy" subtitle="Delivery coverage, timelines, and shipping charges across Bangladesh.">
+    <PolicyLayout slug="shipping-policy" title="Shipping Policy" subtitle="Delivery coverage, timelines, and shipping charges across Bangladesh.">
       <p><strong>Inside Dhaka:</strong> ৳{cfg.deliveryChargeInsideDhaka} standard delivery (Free for retail orders above ৳{cfg.freeShippingThreshold}). Estimated delivery: 1–3 business days.</p>
       <p><strong>Outside Dhaka (Nationwide):</strong> ৳{cfg.deliveryChargeOutsideDhaka} courier delivery. Estimated delivery: 2–5 business days.</p>
       <p><strong>Wholesale Bulk Orders:</strong> Flat ৳{cfg.wholesaleDeliveryFee} base dispatch fee; heavy commercial shipments may coordinate directly with our logistics desk.</p>
@@ -145,7 +173,7 @@ export function ShippingPolicyPage() {
 export function ReturnPolicyPage() {
   const cfg = useStoreConfig();
   return (
-    <PolicyLayout title="Return Policy" subtitle={`ClothMart ${cfg.returnWindowDays}-day return eligibility and inspection workflow.`}>
+    <PolicyLayout slug="return-policy" title="Return Policy" subtitle={`ClothMart ${cfg.returnWindowDays}-day return eligibility and inspection workflow.`}>
       <p>Customers may submit a return request within <strong>{cfg.returnWindowDays} days</strong> of order delivery if an item is damaged, defective, or incorrect.</p>
       <ul className="list-disc pl-5 space-y-1.5">
         <li>Items must be unworn, unwashed, and include original tags and packaging.</li>
@@ -159,7 +187,7 @@ export function ReturnPolicyPage() {
 export function ExchangePolicyPage() {
   const cfg = useStoreConfig();
   return (
-    <PolicyLayout title="Exchange Policy" subtitle="Hassle-free size and variant exchange guidelines.">
+    <PolicyLayout slug="exchange-policy" title="Exchange Policy" subtitle="Hassle-free size and variant exchange guidelines.">
       <p>Need a different size or color? You can request an exchange within <strong>{cfg.returnWindowDays} days</strong> of delivery, subject to variant stock availability.</p>
       <p>Defective or wrong-item exchanges carry zero extra delivery cost. Size-fit exchanges follow ClothMart standard courier rates.</p>
       <Link to="/returns" className="inline-block text-primary-600 font-bold hover:underline">Submit an Exchange Request →</Link>
@@ -169,7 +197,7 @@ export function ExchangePolicyPage() {
 
 export function RefundPolicyPage() {
   return (
-    <PolicyLayout title="Refund Policy" subtitle="How approved refunds are processed.">
+    <PolicyLayout slug="refund-policy" title="Refund Policy" subtitle="How approved refunds are processed.">
       <p>Refunds are issued only after an eligible Return Request is reviewed and approved by the ClothMart Admin team and the returned item passes inspection.</p>
       <p>Approved refunds are coordinated via mobile financial service or bank transfer recorded in your resolution note.</p>
     </PolicyLayout>

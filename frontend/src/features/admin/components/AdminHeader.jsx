@@ -35,6 +35,7 @@ const PATH_TITLES = {
   '/admin/coupons': 'Discounts & Coupons',
   '/admin/website-content': 'Website & Storefront Content',
   '/admin/engagement': 'Reviews, Returns & Support',
+  '/admin/support-chat': 'Live Support Chat Inbox',
   '/admin/admins': 'Admin Team & Roles',
   '/admin/analytics': 'Analytics & CSV Reports',
   '/admin/notifications': 'Notification Center',

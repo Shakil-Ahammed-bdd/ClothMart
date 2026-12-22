@@ -3,7 +3,8 @@
 // and exports the Express app cleanly for Vercel Serverless Functions.
 
 import 'dotenv/config';
-import app from './app.js';
+import app, { allowedOrigins } from './app.js';
+import { initSocketServer } from './realtime/socketServer.js';
 import { releaseExpiredReservations } from './services/reservation.service.js';
 import { initializeAdmin } from './scripts/initAdmin.js';
 import { verifySmtpConnection } from './services/email/email.service.js';
@@ -35,6 +36,9 @@ async function startServer() {
     console.log('║  Press Ctrl+C to stop                    ║');
     console.log('╚══════════════════════════════════════════╝\n');
   });
+
+  // Attach authenticated Socket.IO server for real-time live support chat
+  initSocketServer(server, { allowedOrigins });
 
   // Graceful shutdown
   process.on('SIGTERM', () => { server.close(() => process.exit(0)); });

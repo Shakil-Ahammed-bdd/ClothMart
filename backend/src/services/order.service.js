@@ -3,7 +3,9 @@
 
 import prisma from '../config/prismaClient.js';
 import { createNotification, notifyAdmins } from './notification.service.js';
+import { logAdminAction } from './adminOperations.service.js';
 import { getActiveReservedByVariantIds, releaseExpiredReservations } from './reservation.service.js';
+import { notifyOrderEvent, notifyDeliveryEvent } from './email/emailNotification.service.js';
 
 // In-memory fallback stores for testing & when DB is offline
 const fallbackOrders = [];
@@ -321,6 +323,16 @@ export const createOrder = async ({
         });
       }
 
+      // b2. Remove strictly the authenticated user's ordered DB cart items (inside the same transaction)
+      if (tx.cartItem && userId) {
+        await tx.cartItem.deleteMany({
+          where: {
+            cart: { userId },
+            variantId: { in: variantIds },
+          },
+        });
+      }
+
       // b. Validate & apply coupon atomically if provided
       let finalOrderTotal = totalAmount;
       let couponDiscount = 0;
@@ -403,6 +415,9 @@ export const createOrder = async ({
       type: 'SUCCESS',
       link: `/orders/${result.id}`,
     });
+
+    // Non-blocking Admin-controlled Order Confirmation email (Retail & Wholesale)
+    notifyOrderEvent('orderConfirmation', result.id).catch(() => {});
 
     await notifyAdmins({
       title: `New ${orderType === 'WHOLESALE' ? 'Wholesale' : 'Retail'} Order #${result.id}`,
@@ -724,8 +739,16 @@ export const updateOrderStatusWorkflow = async (orderId, newStatus, adminUser, n
       }
 
       // 2. If cancelled (and never shipped/delivered/cancelled previously), restore variant inventory exactly once
+      const restoredItems = [];
       if (newStatus === 'CANCELLED' && !['SHIPPED', 'DELIVERED', 'CANCELLED'].includes(currentStatus)) {
         for (const item of order.items) {
+          if (!item.variantId) continue; // Product/variant previously deleted; preserve order history safely
+          const variantExists = await tx.productVariant.findUnique({
+            where: { id: item.variantId },
+            select: { id: true, stock: true },
+          });
+          if (!variantExists) continue;
+
           const updatedVar = await tx.productVariant.update({
             where: { id: item.variantId },
             data: { stock: { increment: item.quantity } },
@@ -741,86 +764,92 @@ export const updateOrderStatusWorkflow = async (orderId, newStatus, adminUser, n
               adminId: adminUser.id,
             },
           });
+          restoredItems.push({ variantId: item.variantId, quantity: item.quantity });
         }
       }
 
       // 3. Record status history & return updated order
+      const adminLabel = adminUser?.name || adminUser?.email || 'Admin';
+      const trimmedNote = String(notes || '').trim();
       await tx.orderStatusHistory.create({
         data: {
           orderId: id,
           status: newStatus,
           deliveryStatus: syncedDeliveryStatus,
-          notes: notes || `Status updated from ${currentStatus} to ${newStatus} by admin ${adminUser.name}`,
+          notes:
+            trimmedNote ||
+            (newStatus === 'CANCELLED'
+              ? `Order cancelled by ${adminLabel}`
+              : `Status updated from ${currentStatus} to ${newStatus} by ${adminLabel}`),
           changedById: adminUser.id,
         },
       });
 
-      return tx.order.findUnique({
+      const refreshed = await tx.order.findUnique({
         where: { id },
         include: {
           items: true,
-          statusHistory: true,
+          statusHistory: { orderBy: { createdAt: 'desc' } },
         },
       });
+      return { refreshed, restoredItems, trimmedNote };
     });
 
-    // 3. In-app notification for customer
-    await createNotification(order.userId, {
-      title: `Order #${order.id} Status: ${newStatus}`,
-      message:
-        newStatus === 'CANCELLED'
-          ? `Your order #${order.id} has been cancelled.`
-          : newStatus === 'DELIVERED'
-          ? `Your order #${order.id} has been delivered. Thank you for choosing ClothMart!`
-          : `Your order #${order.id} is now ${newStatus.toLowerCase()}.`,
-      type: newStatus === 'CANCELLED' ? 'WARNING' : 'INFO',
-      link: `/orders/${order.id}`,
-    });
+    const { refreshed: updatedOrder, restoredItems, trimmedNote } = updated;
 
+    // 4. Audit log & notifications (failures MUST NOT undo a committed cancellation)
     if (newStatus === 'CANCELLED') {
-      await notifyAdmins({
-        title: `Order #${order.id} Cancelled`,
-        message: `Order #${order.id} was cancelled and variant stock has been restored.`,
-        type: 'WARNING',
-        link: '/admin/orders',
-      });
+      await logAdminAction(adminUser.id, 'CANCEL_ORDER', 'Order', id, {
+        previousStatus: currentStatus,
+        orderType: order.orderType,
+        paymentMethod: order.paymentMethod,
+        reason: trimmedNote || null,
+        restoredItems,
+      }).catch(() => {});
     }
 
-    return updated;
+    try {
+      await createNotification(order.userId, {
+        title: `Order #${order.id} Status: ${newStatus}`,
+        message:
+          newStatus === 'CANCELLED'
+            ? `Your order #${order.id} has been cancelled.${trimmedNote ? ` Reason: ${trimmedNote}` : ''}`
+            : newStatus === 'DELIVERED'
+            ? `Your order #${order.id} has been delivered. Thank you for choosing ClothMart!`
+            : `Your order #${order.id} is now ${newStatus.toLowerCase()}.`,
+        type: newStatus === 'CANCELLED' ? 'WARNING' : 'INFO',
+        link: `/orders/${order.id}`,
+      });
+
+      if (newStatus === 'CANCELLED') {
+        await notifyAdmins({
+          title: `Order #${order.id} Cancelled`,
+          message: `Order #${order.id} was cancelled and ${restoredItems.length} variant stock record(s) were restored.`,
+          type: 'WARNING',
+          link: '/admin/orders',
+        });
+      }
+
+      // Non-blocking Admin-controlled transactional email
+      const statusEmailMap = {
+        CONFIRMED: () => notifyOrderEvent('orderConfirmed', order.id, { notes: trimmedNote }),
+        PROCESSING: () => notifyOrderEvent('orderProcessing', order.id, { notes: trimmedNote }),
+        SHIPPED: () => notifyDeliveryEvent('orderShipped', order.id, { notes: trimmedNote }),
+        DELIVERED: () => notifyDeliveryEvent('deliveryCompleted', order.id, { notes: trimmedNote }),
+        CANCELLED: () => notifyOrderEvent('orderCancelled', order.id, { notes: trimmedNote }),
+      };
+      if (statusEmailMap[newStatus]) {
+        statusEmailMap[newStatus]().catch(() => {});
+      }
+    } catch (notifyErr) {
+      console.warn('[order.service] Post-status notification failed:', notifyErr.message);
+    }
+
+    return updatedOrder;
   } catch (err) {
     if (err.statusCode) throw err;
-
-    // Fallback simulation
-    const ord = fallbackOrders.find((o) => o.id === id);
-    if (!ord) {
-      const err404 = new Error('Order not found');
-      err404.statusCode = 404;
-      throw err404;
-    }
-
-    const currentStatus = ord.status;
-    const allowedNext = VALID_TRANSITIONS[currentStatus] || [];
-    if (!allowedNext.includes(newStatus)) {
-      const errTrans = new Error(
-        `Invalid status transition from "${currentStatus}" to "${newStatus}". Allowed transitions: ${
-          allowedNext.length > 0 ? allowedNext.join(', ') : 'None (Terminal status)'
-        }`
-      );
-      errTrans.statusCode = 400;
-      throw errTrans;
-    }
-
-    ord.status = newStatus;
-    ord.statusHistory = ord.statusHistory || [];
-    ord.statusHistory.push({
-      id: ord.statusHistory.length + 1,
-      orderId: id,
-      status: newStatus,
-      notes: notes || `Status updated from ${currentStatus} to ${newStatus} by admin ${adminUser.name}`,
-      createdAt: new Date().toISOString(),
-    });
-
-    return ord;
+    console.error('[order.service] updateOrderStatusWorkflow failed:', err.message);
+    throw err;
   }
 };
 
@@ -914,6 +943,13 @@ export const updateDeliveryStatusWorkflow = async (
       !['SHIPPED', 'DELIVERED', 'CANCELLED'].includes(order.status)
     ) {
       for (const item of order.items) {
+        if (!item.variantId) continue; // Product/variant previously deleted; skip safely
+        const variantExists = await tx.productVariant.findUnique({
+          where: { id: item.variantId },
+          select: { id: true },
+        });
+        if (!variantExists) continue;
+
         const updatedVar = await tx.productVariant.update({
           where: { id: item.variantId },
           data: { stock: { increment: item.quantity } },
@@ -970,6 +1006,31 @@ export const updateDeliveryStatusWorkflow = async (
     type: ['DELIVERY_FAILED', 'CANCELLED', 'RETURNED'].includes(deliveryStatus) ? 'WARNING' : 'INFO',
     link: `/orders/${order.id}`,
   });
+
+  // Non-blocking Admin-controlled delivery / tracking emails
+  const trackingChanged =
+    (trackingNumber !== undefined && cleanTracking !== order.trackingNumber) ||
+    (deliveryPartner !== undefined && cleanPartner !== order.deliveryPartner);
+  if (deliveryStatus !== currentDelivery) {
+    const deliveryEmailMap = {
+      CONFIRMED: () => notifyOrderEvent('orderConfirmed', order.id, { notes: cleanNotes }),
+      PROCESSING: () => notifyOrderEvent('orderProcessing', order.id, { notes: cleanNotes }),
+      SHIPPED: () => notifyDeliveryEvent('orderShipped', order.id, { trackingNumber: cleanTracking, deliveryPartner: cleanPartner, notes: cleanNotes }),
+      OUT_FOR_DELIVERY: () => notifyDeliveryEvent('outForDelivery', order.id, { trackingNumber: cleanTracking, deliveryPartner: cleanPartner, notes: cleanNotes }),
+      DELIVERED: () => notifyDeliveryEvent('deliveryCompleted', order.id, { trackingNumber: cleanTracking, deliveryPartner: cleanPartner, notes: cleanNotes }),
+      DELIVERY_FAILED: () => notifyDeliveryEvent('deliveryFailed', order.id, { trackingNumber: cleanTracking, deliveryPartner: cleanPartner, notes: cleanNotes }),
+      CANCELLED: () => notifyOrderEvent('orderCancelled', order.id, { notes: cleanNotes }),
+    };
+    if (deliveryEmailMap[deliveryStatus]) {
+      deliveryEmailMap[deliveryStatus]().catch(() => {});
+    }
+  } else if (trackingChanged) {
+    notifyDeliveryEvent('trackingUpdated', order.id, {
+      trackingNumber: cleanTracking,
+      deliveryPartner: cleanPartner,
+      notes: cleanNotes,
+    }).catch(() => {});
+  }
 
   return {
     ...updated,

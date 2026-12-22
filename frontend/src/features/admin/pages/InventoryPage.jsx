@@ -2,6 +2,7 @@
 // Complete Variant Stock Management, Low Stock Warnings, Stock Adjustments, and Audit Logs.
 
 import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Boxes,
   Search,
@@ -24,8 +25,11 @@ export default function InventoryPage() {
   const [feedback, setFeedback] = useState(null);
 
   // Filters
+  const [searchParams] = useSearchParams();
   const [search, setSearch] = useState('');
-  const [lowStockOnly, setLowStockOnly] = useState(false);
+  const [lowStockOnly, setLowStockOnly] = useState(
+    searchParams.get('lowStockOnly') === 'true'
+  );
   const [selectedSize, setSelectedSize] = useState('');
 
   // Stock Adjustment Modal

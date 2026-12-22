@@ -13,6 +13,8 @@ import * as analyticsService from '../services/analytics.service.js';
 import * as reviewService    from '../services/review.service.js';
 import * as returnSupportSvc from '../services/returnSupport.service.js';
 import * as adminOpsService  from '../services/adminOperations.service.js';
+import * as footerContentSvc from '../services/footerContent.service.js';
+import * as emailNotificationSvc from '../services/email/emailNotification.service.js';
 import {
   assertCloudinaryConfiguredForProduction,
   createCloudinaryUploadSignature,
@@ -33,7 +35,8 @@ const checkValidation = (req, res) => {
 // ── 1. Dashboard Metrics ──────────────────────────────────────
 export const getDashboardStats = async (req, res, next) => {
   try {
-    const data = await adminService.getDashboardStats();
+    const { endYear, endMonth } = req.query;
+    const data = await adminService.getDashboardStats({ endYear, endMonth });
     sendSuccess(res, data, 'Dashboard statistics retrieved');
   } catch (err) {
     next(err);
@@ -206,6 +209,7 @@ export const createProduct = async (req, res, next) => {
 
 export const updateProduct = async (req, res, next) => {
   try {
+    if (!checkValidation(req, res)) return;
     const product = await productService.updateProduct(req.params.id, req.body);
     sendSuccess(res, product, 'Product updated successfully');
   } catch (err) {
@@ -255,7 +259,11 @@ export const updateCategory = async (req, res, next) => {
 
 export const deleteCategory = async (req, res, next) => {
   try {
-    const result = await categoryService.deleteCategory(req.params.id);
+    const reassignToCategoryId =
+      req.body?.reassignToCategoryId ?? req.query?.reassignToCategoryId;
+    const result = await categoryService.deleteCategory(req.params.id, {
+      reassignToCategoryId,
+    });
     sendSuccess(res, result, result.message);
   } catch (err) {
     next(err);
@@ -705,10 +713,107 @@ export const getFinanceOverview = async (_req, res, next) => {
   }
 };
 
-export const getAuditLogs = async (_req, res, next) => {
+export const getAuditLogs = async (req, res, next) => {
   try {
-    const logs = await adminOpsService.listAuditLogs();
+    const logs = await adminOpsService.listAuditLogs({
+      includeFinance: Boolean(req.user?.isSuperAdmin),
+    });
     sendSuccess(res, { logs }, 'Audit logs retrieved');
+  } catch (err) {
+    next(err);
+  }
+};
+
+// ── 16. Footer Links & Website Page Contents CMS ──────────────
+export const listFooterLinks = async (_req, res, next) => {
+  try {
+    const links = await footerContentSvc.listFooterLinks();
+    sendSuccess(res, links, 'Footer links retrieved');
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const createFooterLink = async (req, res, next) => {
+  try {
+    const link = await footerContentSvc.createFooterLink(req.body);
+    sendSuccess(res, link, 'Footer link created', 201);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const updateFooterLink = async (req, res, next) => {
+  try {
+    const link = await footerContentSvc.updateFooterLink(req.params.id, req.body);
+    sendSuccess(res, link, 'Footer link updated');
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const deleteFooterLink = async (req, res, next) => {
+  try {
+    const result = await footerContentSvc.deleteFooterLink(req.params.id);
+    sendSuccess(res, result, 'Footer link deleted');
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const reorderFooterLinks = async (req, res, next) => {
+  try {
+    const links = await footerContentSvc.reorderFooterLinks(req.body?.orderedIds);
+    sendSuccess(res, links, 'Footer links reordered');
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const restoreDefaultFooterLinks = async (_req, res, next) => {
+  try {
+    const links = await footerContentSvc.restoreDefaultFooterLinks();
+    sendSuccess(res, links, 'Default footer links restored');
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const listPageContents = async (_req, res, next) => {
+  try {
+    const pages = await footerContentSvc.listPageContents();
+    sendSuccess(res, pages, 'Page contents retrieved');
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const upsertPageContent = async (req, res, next) => {
+  try {
+    const page = await footerContentSvc.upsertPageContent(req.params.slug, req.body);
+    sendSuccess(res, page, 'Page content saved');
+  } catch (err) {
+    next(err);
+  }
+};
+
+// ── 17. Email Notification Settings (Admin-Controlled) ────────
+export const getEmailNotificationSettings = async (_req, res, next) => {
+  try {
+    const settings = await emailNotificationSvc.getEmailNotificationSettings();
+    sendSuccess(res, settings, 'Email notification settings retrieved');
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const updateEmailNotificationSettings = async (req, res, next) => {
+  try {
+    const settings = await emailNotificationSvc.updateEmailNotificationSettings(
+      req.body || {},
+      req.user?.id
+    );
+    sendSuccess(res, settings, 'Email notification settings saved');
   } catch (err) {
     next(err);
   }

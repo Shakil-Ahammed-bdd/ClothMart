@@ -110,6 +110,7 @@ model User {
   emailVerified Boolean      @default(false)
   phone         String?
   role          Role         @default(CUSTOMER)
+  isSuperAdmin  Boolean      @default(false)
   isActive  Boolean  @default(true)
   avatar    String? // URL to profile image
   createdAt DateTime @default(now())
@@ -138,11 +139,149 @@ model User {
   auditLogs            AuditLog[]
   bookedShipments      Shipment[]             @relation("ShipmentBookedBy")
   passwordResetOtps    PasswordResetOtp[]
+  canAccessSupportChat Boolean                @default(true)
+  supportConversation  SupportConversation?   @relation("CustomerSupportConversation")
+  assignedSupportConversations SupportConversation[] @relation("AssignedModeratorConversations")
+  supportMessagesSent  SupportMessage[]       @relation("SupportMessageSender")
+  supportParticipations SupportConversationParticipant[] @relation("SupportParticipantUser")
+  loginDevices         UserLoginDevice[]
 
   @@index([email])
   @@index([role])
   @@index([isActive])
   @@map("users")
+}
+
+// ═══════════════════════════════════════
+//  SUPER ADMIN BUSINESS FINANCE & INVESTMENT
+// ═══════════════════════════════════════
+
+model BusinessInvestment {
+  id             Int       @id @default(autoincrement())
+  title          String
+  amount         Decimal   @db.Decimal(14, 2)
+  investmentDate DateTime
+  source         String    @default("Personal Investment")
+  paymentMethod  String    @default("Cash")
+  description    String?
+  receiptUrl     String?
+  isDeleted      Boolean   @default(false)
+  createdById    Int?
+  updatedById    Int?
+  deletedById    Int?
+  deletedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([isDeleted, investmentDate])
+  @@map("business_investments")
+}
+
+model BusinessExpense {
+  id            Int       @id @default(autoincrement())
+  title         String
+  category      String
+  amount        Decimal   @db.Decimal(14, 2)
+  expenseDate   DateTime
+  paymentMethod String    @default("Cash")
+  description   String?
+  receiptUrl    String?
+  isDeleted     Boolean   @default(false)
+  createdById   Int?
+  updatedById   Int?
+  deletedById   Int?
+  deletedAt     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([isDeleted, expenseDate])
+  @@index([category])
+  @@map("business_expenses")
+}
+
+model ProductProcurement {
+  id              Int       @id @default(autoincrement())
+  productId       Int?
+  productName     String
+  categoryName    String?
+  supplierName    String
+  supplierContact String?
+  quantity        Int
+  unitCost        Decimal   @db.Decimal(12, 2)
+  totalCost       Decimal   @db.Decimal(14, 2)
+  paidAmount      Decimal   @default(0) @db.Decimal(14, 2)
+  paymentStatus   String    @default("UNPAID")
+  paymentMethod   String    @default("Cash")
+  purchaseDate    DateTime
+  invoiceUrl      String?
+  notes           String?
+  isDeleted       Boolean   @default(false)
+  createdById     Int?
+  updatedById     Int?
+  deletedById     Int?
+  deletedAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([isDeleted, purchaseDate])
+  @@index([productId])
+  @@index([paymentStatus])
+  @@map("product_procurements")
+}
+
+model FinanceCashEntry {
+  id            Int       @id @default(autoincrement())
+  entryType     String
+  title         String
+  amount        Decimal   @db.Decimal(14, 2)
+  entryDate     DateTime
+  paymentMethod String    @default("Cash")
+  description   String?
+  isDeleted     Boolean   @default(false)
+  createdById   Int?
+  deletedById   Int?
+  deletedAt     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([isDeleted, entryDate])
+  @@map("finance_cash_entries")
+}
+
+// ═══════════════════════════════════════
+//  FOOTER LINKS & CMS PAGE CONTENT
+// ═══════════════════════════════════════
+
+model FooterLink {
+  id              Int      @id @default(autoincrement())
+  title           String
+  url             String   @unique
+  isEnabled       Boolean  @default(true)
+  showOnRetail    Boolean  @default(true)
+  showOnWholesale Boolean  @default(true)
+  sortOrder       Int      @default(1)
+  isSystem        Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([isEnabled, sortOrder])
+  @@map("footer_links")
+}
+
+model WebsitePageContent {
+  id              Int      @id @default(autoincrement())
+  slug            String   @unique
+  title           String
+  subtitle        String?
+  contentHtml     String   @default("")
+  isPublished     Boolean  @default(true)
+  showOnRetail    Boolean  @default(true)
+  showOnWholesale Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([slug, isPublished])
+  @@map("website_page_contents")
 }
 
 // ═══════════════════════════════════════
@@ -262,14 +401,16 @@ model Product {
   // Wholesale minimum order quantity
   moq Int @default(1)
 
-  isActive     Boolean  @default(true)
-  isFeatured   Boolean  @default(false)
-  isNewArrival Boolean  @default(false)
-  isBestSeller  Boolean  @default(false)
-  details       Json?
-  internalNotes String?
-  createdAt     DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  isActive        Boolean  @default(true)
+  showOnRetail    Boolean  @default(true)
+  showOnWholesale Boolean  @default(true)
+  isFeatured      Boolean  @default(false)
+  isNewArrival    Boolean  @default(false)
+  isBestSeller    Boolean  @default(false)
+  details         Json?
+  internalNotes   String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   images        ProductImage[]
   variants      ProductVariant[]
@@ -281,6 +422,8 @@ model Product {
 
   @@index([categoryId])
   @@index([isActive])
+  @@index([showOnRetail])
+  @@index([showOnWholesale])
   @@index([slug])
   @@map("products")
 }
@@ -375,9 +518,9 @@ model CartItem {
   cartId    Int
   cart      Cart           @relation(fields: [cartId], references: [id], onDelete: Cascade)
   productId Int
-  product   Product        @relation(fields: [productId], references: [id])
+  product   Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
   variantId Int
-  variant   ProductVariant @relation(fields: [variantId], references: [id])
+  variant   ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
   quantity  Int
 
   createdAt DateTime @default(now())
@@ -465,11 +608,11 @@ model Order {
 model OrderItem {
   id        Int            @id @default(autoincrement())
   orderId   Int
-  order     Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  productId Int
-  product   Product        @relation(fields: [productId], references: [id])
-  variantId Int
-  variant   ProductVariant @relation(fields: [variantId], references: [id])
+  order     Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId Int?
+  product   Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
+  variantId Int?
+  variant   ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
   quantity  Int
 
   // Store unit price at time of purchase so price changes don't affect history
@@ -879,4 +1022,123 @@ model PasswordResetOtp {
   @@index([email, createdAt])
   @@index([expiresAt])
   @@map("password_reset_otps")
+}
+
+// ═══════════════════════════════════════
+//  REAL-TIME LIVE CHAT & SUPPORT SYSTEM
+// ═══════════════════════════════════════
+
+enum SupportConversationStatus {
+  OPEN
+  PENDING
+  RESOLVED
+  CLOSED
+}
+
+enum SupportParticipantRole {
+  CUSTOMER
+  MODERATOR
+  MAIN_ADMIN
+}
+
+enum SupportMessageType {
+  TEXT
+  ATTACHMENT
+  SYSTEM
+}
+
+model SupportConversation {
+  id                  Int                       @id @default(autoincrement())
+  customerId          Int                       @unique
+  customer            User                      @relation("CustomerSupportConversation", fields: [customerId], references: [id], onDelete: Cascade)
+  assignedModeratorId Int?
+  assignedModerator   User?                     @relation("AssignedModeratorConversations", fields: [assignedModeratorId], references: [id], onDelete: SetNull)
+  status              SupportConversationStatus @default(OPEN)
+  portal              OrderType                 @default(RETAIL)
+  lastMessageAt       DateTime                  @default(now())
+  lastMessagePreview  String?
+  lastMessageSenderId Int?
+  customerUnreadCount Int                       @default(0)
+  staffUnreadCount    Int                       @default(0)
+  resolvedAt          DateTime?
+  resolvedById        Int?
+  closedAt            DateTime?
+  closedById          Int?
+  createdAt           DateTime                  @default(now())
+  updatedAt           DateTime                  @updatedAt
+
+  messages     SupportMessage[]
+  participants SupportConversationParticipant[]
+
+  @@index([status, lastMessageAt])
+  @@index([assignedModeratorId, status])
+  @@index([lastMessageAt])
+  @@map("support_conversations")
+}
+
+model SupportMessage {
+  id               Int                    @id @default(autoincrement())
+  conversationId   Int
+  conversation     SupportConversation    @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId         Int?
+  sender           User?                  @relation("SupportMessageSender", fields: [senderId], references: [id], onDelete: SetNull)
+  senderRole       SupportParticipantRole
+  senderName       String
+  senderAvatar     String?
+  messageType      SupportMessageType     @default(TEXT)
+  message          String                 @default("")
+  attachmentUrl    String?
+  attachmentName   String?
+  attachmentType   String?
+  attachmentSize   Int?
+  clientMessageId  String?                @unique
+  isInternalNote   Boolean                @default(false)
+  isReadByCustomer Boolean                @default(false)
+  isReadByStaff    Boolean                @default(false)
+  readByCustomerAt DateTime?
+  readByStaffAt    DateTime?
+  createdAt        DateTime               @default(now())
+
+  @@index([conversationId, createdAt])
+  @@index([conversationId, isReadByCustomer])
+  @@index([conversationId, isReadByStaff])
+  @@index([senderId])
+  @@map("support_messages")
+}
+
+model SupportConversationParticipant {
+  id              Int                    @id @default(autoincrement())
+  conversationId  Int
+  conversation    SupportConversation    @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId          Int
+  user            User                   @relation("SupportParticipantUser", fields: [userId], references: [id], onDelete: Cascade)
+  participantRole SupportParticipantRole
+  lastReadAt      DateTime?
+  joinedAt        DateTime               @default(now())
+
+  @@unique([conversationId, userId])
+  @@index([userId])
+  @@map("support_conversation_participants")
+}
+
+// ═══════════════════════════════════════
+//  USER KNOWN LOGIN DEVICES (SECURITY ALERTS)
+// ═══════════════════════════════════════
+
+model UserLoginDevice {
+  id                Int      @id @default(autoincrement())
+  userId            Int
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceFingerprint String
+  deviceLabel       String?
+  browser           String?
+  os                String?
+  lastIp            String?
+  lastLocation      String?
+  firstSeenAt       DateTime @default(now())
+  lastSeenAt        DateTime @default(now())
+
+  @@unique([userId, deviceFingerprint])
+  @@index([userId])
+  @@map("user_login_devices")
 }

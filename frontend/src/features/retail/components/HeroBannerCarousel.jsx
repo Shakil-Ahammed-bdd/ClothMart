@@ -1,18 +1,14 @@
 // frontend/src/features/retail/components/HeroBannerCarousel.jsx
 // Dynamic Admin-controlled Homepage Hero Banner Carousel (Retail & Wholesale).
 // Rotates active uploaded banners every 3 seconds (3000ms) with pause-on-hover,
-// manual arrows & pagination dots, and 100% uncropped responsive image visibility (object-contain).
+// manual arrows & pagination dots, bright original colors, and full-bleed responsive cover display.
 
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Sparkles, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 export default function HeroBannerCarousel({
   banners = [],
-  storeCfg = {},
-  hasSaleProducts = false,
-  onExploreSale,
-  onShopAll,
   fallback = null,
   portal = 'RETAIL',
 }) {
@@ -38,45 +34,9 @@ export default function HeroBannerCarousel({
     return () => clearInterval(timer);
   }, [count, paused, currentIndex]);
 
-  // Graceful fallback when no custom banners are uploaded/active
+  // Render nothing (or an explicitly supplied fallback) when no active banners are loaded
   if (count === 0) {
-    if (fallback) return fallback;
-    return (
-      <section className="bg-gradient-to-r from-primary-700 via-primary-800 to-pink-900 text-white py-12 sm:py-16 px-4 shadow-sm">
-        <div className="container-page text-center max-w-3xl">
-          <div className="inline-flex items-center gap-2 bg-white/15 backdrop-blur-md px-3.5 py-1.5 rounded-full text-xs font-semibold mb-4 text-amber-200">
-            <Sparkles size={14} />{' '}
-            {storeCfg?.heroBadge || 'New Season Collection • Retail & Wholesale'}
-          </div>
-          <h1 className="text-3xl sm:text-5xl font-black tracking-tight mb-4 leading-tight">
-            {storeCfg?.heroTitle ||
-              'Elevate Your Wardrobe with Authentic Bangladeshi Apparel'}
-          </h1>
-          <p className="text-sm sm:text-base text-primary-100 font-normal leading-relaxed mb-7">
-            {storeCfg?.heroSubtitle ||
-              'Discover breathable everyday essentials, festive Panjabis, kids wear, and verified B2B wholesale lots delivered across Bangladesh.'}
-          </p>
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            <button
-              type="button"
-              onClick={onShopAll}
-              className="px-6 py-3 rounded-xl bg-white text-primary-700 font-bold text-sm shadow-lg hover:bg-amber-50 transition"
-            >
-              Shop All Products
-            </button>
-            {hasSaleProducts && (
-              <button
-                type="button"
-                onClick={onExploreSale}
-                className="px-6 py-3 rounded-xl bg-amber-400 text-gray-900 font-bold text-sm shadow-lg hover:bg-amber-300 transition"
-              >
-                Explore Sale &amp; Offers
-              </button>
-            )}
-          </div>
-        </div>
-      </section>
-    );
+    return fallback || null;
   }
 
   const goPrev = () => setCurrentIndex((prev) => (prev - 1 + count) % count);
@@ -87,10 +47,10 @@ export default function HeroBannerCarousel({
       aria-label="Homepage banner carousel"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
-      className="relative w-full overflow-hidden bg-gradient-to-r from-gray-900 via-primary-950 to-gray-900 shadow-sm"
+      className="relative w-full h-[220px] sm:h-[340px] md:h-[420px] lg:h-[500px] xl:h-[560px] overflow-hidden bg-white shadow-sm"
     >
-      {/* CSS Grid stack lets container height follow natural uncropped image dimensions on all screens */}
-      <div className="grid w-full">
+      {/* Absolute-stacked full-bleed slides fill 100% width & height consistently for any image size */}
+      <div className="relative w-full h-full">
         {activeBanners.map((banner, idx) => {
           const isCurrent = idx === currentIndex;
           const hasCopy = Boolean(banner.title || banner.subtitle || banner.buttonText);
@@ -123,19 +83,19 @@ export default function HeroBannerCarousel({
                   handleSlideActivate();
                 }
               }}
-              className={`col-start-1 row-start-1 relative w-full cursor-pointer transition-opacity duration-500 ease-in-out ${
+              className={`absolute inset-0 w-full h-full cursor-pointer transition-opacity duration-500 ease-in-out ${
                 isCurrent ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
               }`}
             >
               <img
                 src={banner.imageUrl}
                 alt={banner.title || `ClothMart promotional banner ${idx + 1}`}
-                className="w-full h-auto max-h-[580px] object-contain mx-auto block"
+                className="w-full h-full object-cover object-center block"
               />
 
               {hasCopy && (
-                <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/30 to-black/15 flex items-center justify-center px-6 py-4 text-center">
-                  <div className="max-w-3xl text-white">
+                <div className="absolute inset-0 flex items-center justify-center px-6 py-4 text-center pointer-events-none">
+                  <div className="max-w-3xl text-white bg-black/30 backdrop-blur-[2px] rounded-2xl px-5 py-3.5 sm:px-8 sm:py-5 pointer-events-auto shadow-md">
                     {banner.title && (
                       <h1 className="text-xl sm:text-4xl lg:text-5xl font-black tracking-tight leading-tight drop-shadow">
                         {banner.title}

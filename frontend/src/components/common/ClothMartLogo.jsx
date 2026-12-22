@@ -1,10 +1,10 @@
 // frontend/src/components/common/ClothMartLogo.jsx
-// Centralized reusable ClothMart Original Logo component.
-// Preserves original aspect ratio (object-contain) and provides graceful fallback.
+// Centralized reusable ClothMart Official Logo component.
+// Renders the transparent PNG icon directly on the parent background with no white box,
+// border, or extra shadow, preserving original aspect ratio and alpha transparency.
 
 import { useState } from 'react';
-import fullLogoSrc from '../../assets/clothmart-logo.jpg';
-import markLogoSrc from '../../assets/clothmart-mark.jpg';
+import officialLogoSrc from '../../assets/clothmart-logo.png';
 
 const FULL_SIZES = {
   xs: 'h-10 w-10',
@@ -15,11 +15,11 @@ const FULL_SIZES = {
 };
 
 const MARK_SIZES = {
-  xs: 'h-7 w-7 rounded-lg p-0.5',
-  sm: 'h-10 w-10 rounded-xl p-0.5',
-  md: 'h-11 w-11 sm:h-12 sm:w-12 rounded-xl p-1',
-  lg: 'h-16 w-16 rounded-2xl p-1',
-  xl: 'h-24 w-24 rounded-2xl p-1.5',
+  xs: 'h-7 w-7',
+  sm: 'h-10 w-10',
+  md: 'h-11 w-11 sm:h-12 sm:w-12',
+  lg: 'h-16 w-16',
+  xl: 'h-24 w-24',
 };
 
 const TEXT_SIZES = {
@@ -43,13 +43,13 @@ export default function ClothMartLogo({
   if (variant === 'full') {
     return (
       <div
-        className={`inline-flex items-center justify-center bg-white rounded-2xl p-1.5 shadow-sm overflow-hidden shrink-0 ${
+        className={`inline-flex items-center justify-center shrink-0 ${
           FULL_SIZES[size] || FULL_SIZES.md
         } ${className}`}
       >
         {!imgFailed ? (
           <img
-            src={fullLogoSrc}
+            src={officialLogoSrc}
             alt={alt}
             onError={() => setImgFailed(true)}
             className="w-full h-full object-contain block"
@@ -64,13 +64,13 @@ export default function ClothMartLogo({
   if (variant === 'mark') {
     return (
       <div
-        className={`inline-flex items-center justify-center bg-white shadow-sm overflow-hidden shrink-0 border border-gray-100 ${
+        className={`inline-flex items-center justify-center shrink-0 ${
           MARK_SIZES[size] || MARK_SIZES.sm
         } ${className}`}
       >
         {!imgFailed ? (
           <img
-            src={markLogoSrc}
+            src={officialLogoSrc}
             alt={alt}
             onError={() => setImgFailed(true)}
             className="w-full h-full object-contain block"
@@ -82,18 +82,18 @@ export default function ClothMartLogo({
     );
   }
 
-  // Default: 'horizontal' -> original icon mark + ClothMart wordmark
+  // Default: 'horizontal' -> transparent ClothMart icon + ClothMart wordmark
   const isDark = tone === 'dark';
   return (
-    <div className={`inline-flex items-center gap-2.5 shrink-0 ${className}`}>
+    <div className={`inline-flex items-center gap-2 shrink-0 ${className}`}>
       <div
-        className={`inline-flex items-center justify-center bg-white shadow-sm overflow-hidden shrink-0 border border-gray-100 ${
+        className={`inline-flex items-center justify-center shrink-0 ${
           MARK_SIZES[size] || MARK_SIZES.sm
         }`}
       >
         {!imgFailed ? (
           <img
-            src={markLogoSrc}
+            src={officialLogoSrc}
             alt={alt}
             onError={() => setImgFailed(true)}
             className="w-full h-full object-contain block"

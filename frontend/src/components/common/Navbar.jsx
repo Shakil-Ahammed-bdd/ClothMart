@@ -25,20 +25,40 @@ import { useCart } from '../../context/CartContext.jsx';
 import { useWishlist } from '../../context/WishlistContext.jsx';
 import { getStorefrontConfig } from '../../services/storefrontService.js';
 import * as retailService from '../../features/retail/services/retailService.js';
+import * as wholesaleService from '../../features/wholesale/services/wholesaleService.js';
 import NotificationDropdown from './NotificationDropdown.jsx';
 import LiveSearchBar from './LiveSearchBar.jsx';
 import ClothMartLogo from './ClothMartLogo.jsx';
+import MobileBottomNav from './MobileBottomNav.jsx';
+import MobileMenuDrawer from './MobileMenuDrawer.jsx';
 
-const PRIMARY_NAV_ITEMS = [
-  { label: 'Winter', slugs: ['winter-collection', 'sweaters-jackets'] },
-  { label: 'Summer', slugs: ['summer-collection'] },
-  { label: 'Newborn', slugs: ['newborn-clothing', 'newborn-essentials'] },
-  { label: 'Baby Girls', slugs: ['baby-girls'] },
-  { label: 'Baby Boys', slugs: ['baby-boys'] },
-  { label: 'Baby Shoes', slugs: ['shoes'] },
-];
+const MAX_DESKTOP_NAV_CATEGORIES = 6;
 
-export default function Navbar() {
+const estimateCategoryItemWidth = (label = '') =>
+  Math.min(180, Math.max(76, label.length * 8.2 + 24));
+
+const computeVisibleCategoryCount = (containerWidth, items, reservedWidth = 100) => {
+  if (!Array.isArray(items) || items.length === 0) return 0;
+  if (!containerWidth || containerWidth <= 0) {
+    return Math.min(items.length, MAX_DESKTOP_NAV_CATEGORIES);
+  }
+  const available = Math.max(0, containerWidth - reservedWidth);
+  let used = 0;
+  let count = 0;
+  for (let i = 0; i < items.length && count < MAX_DESKTOP_NAV_CATEGORIES; i += 1) {
+    const itemWidth = estimateCategoryItemWidth(items[i].name);
+    const gap = count > 0 ? 22 : 0;
+    if (used + gap + itemWidth <= available) {
+      used += gap + itemWidth;
+      count += 1;
+    } else {
+      break;
+    }
+  }
+  return Math.max(items.length > 0 ? 1 : 0, count);
+};
+
+export default function Navbar({ hideLogoDuringIntro = false }) {
   const {
     user,
     isAuthenticated,
@@ -65,9 +85,11 @@ export default function Navbar() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [navWidth, setNavWidth] = useState(0);
 
   const moreRef = useRef(null);
   const accountRef = useRef(null);
+  const navContainerRef = useRef(null);
 
   const isApplicant = isPendingWholesale || isRejectedWholesale;
   const isWholesaleContext =
@@ -92,12 +114,51 @@ export default function Navbar() {
         }
       })
       .catch(() => {});
-
-    retailService
-      .getCategories()
-      .then((res) => setCategories(res.data || []))
-      .catch(() => {});
   }, []);
+
+  // Dynamically load storefront-scoped categories (and refresh when Admin updates categories)
+  useEffect(() => {
+    if (isApplicant) {
+      setCategories([]);
+      return;
+    }
+    let active = true;
+    const loadCategories = () => {
+      const request = isWholesaleContext
+        ? wholesaleService.getWholesaleCategories()
+        : retailService.getCategories();
+      request
+        .then((res) => {
+          if (!active) return;
+          setCategories(Array.isArray(res.data) ? res.data : []);
+        })
+        .catch(() => {
+          if (active) setCategories([]);
+        });
+    };
+
+    loadCategories();
+    window.addEventListener('clothmart:categories-updated', loadCategories);
+    return () => {
+      active = false;
+      window.removeEventListener('clothmart:categories-updated', loadCategories);
+    };
+  }, [isApplicant, isWholesaleContext]);
+
+  // Measure actual available width of the centered <nav> for responsive overflow handling
+  useEffect(() => {
+    const el = navContainerRef.current;
+    if (!el) return;
+    const updateWidth = () => setNavWidth(el.clientWidth || 0);
+    updateWidth();
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(updateWidth);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+    window.addEventListener('resize', updateWidth);
+    return () => window.removeEventListener('resize', updateWidth);
+  }, [isApplicant]);
 
   // Close dropdowns on outside click or Escape
   useEffect(() => {
@@ -124,22 +185,34 @@ export default function Navbar() {
     };
   }, []);
 
-  // Resolve primary nav items to real DB category objects/slugs
-  const primarySlugsUsed = new Set();
-  const resolvedPrimaryItems = PRIMARY_NAV_ITEMS.map((item) => {
-    const match = categories.find((c) => item.slugs.includes(c.slug));
-    if (match) primarySlugsUsed.add(match.slug);
-    return {
-      label: item.label,
-      slug: match?.slug || item.slugs[0],
-      id: match?.id || null,
-    };
-  });
+  // Build deduplicated, dynamic Navbar category list strictly from DB categories with showInNav !== false
+  const seenIds = new Set();
+  const seenSlugs = new Set();
+  const navEligibleCategories = categories
+    .filter((cat) => {
+      if (!cat || cat.showInNav === false) return false;
+      if (isWholesaleContext && cat.showOnWholesale === false) return false;
+      if (!isWholesaleContext && cat.showOnRetail === false) return false;
+      const slugKey = String(cat.slug || '').toLowerCase();
+      if (seenIds.has(cat.id) || (slugKey && seenSlugs.has(slugKey))) return false;
+      seenIds.add(cat.id);
+      if (slugKey) seenSlugs.add(slugKey);
+      return true;
+    })
+    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || (a.id ?? 0) - (b.id ?? 0));
 
-  // Remaining DB categories for the "More" dropdown (respecting showInNav)
-  const extraCategories = categories.filter(
-    (c) => !primarySlugsUsed.has(c.slug) && c.showInNav !== false
+  const reservedForExtras = isWholesale || isAdmin ? 200 : 100;
+  const visibleCount = computeVisibleCategoryCount(
+    navWidth,
+    navEligibleCategories,
+    reservedForExtras
   );
+  const resolvedPrimaryItems = navEligibleCategories.slice(0, visibleCount).map((cat) => ({
+    label: cat.name,
+    slug: cat.slug,
+    id: cat.id,
+  }));
+  const extraCategories = navEligibleCategories.slice(visibleCount);
 
   const searchParams = new URLSearchParams(location.search);
   const activeCategoryParam = searchParams.get('category') || '';
@@ -184,7 +257,13 @@ export default function Navbar() {
       {/* Main Single-Row Horizontal Navigation */}
       <div className="container-page h-16 sm:h-[70px] flex items-center justify-between gap-4">
         {/* LEFT: Brand Logo */}
-        <Link to={homeRoute} className="flex items-center shrink-0 group">
+        <Link
+          to={homeRoute}
+          data-intro-logo-target="navbar"
+          className={`flex items-center shrink-0 group transition-opacity duration-500 ${
+            hideLogoDuringIntro ? 'opacity-0' : 'opacity-100'
+          }`}
+        >
           <ClothMartLogo
             variant="horizontal"
             size="md"
@@ -194,7 +273,11 @@ export default function Navbar() {
         </Link>
 
         {/* CENTER: Centered Product Categories (Desktop & Tablet) */}
-        <nav className="hidden lg:flex items-center justify-center gap-5 xl:gap-6 flex-1 min-w-0" aria-label="Primary Categories">
+        <nav
+          ref={navContainerRef}
+          className="hidden lg:flex items-center justify-center gap-5 xl:gap-6 flex-1 min-w-0"
+          aria-label="Primary Categories"
+        >
           {!isApplicant && (
             <>
               {resolvedPrimaryItems.map((item) => {
@@ -208,7 +291,7 @@ export default function Navbar() {
                     searchParams.get('categoryId') === String(item.id));
                 return (
                   <button
-                    key={item.label}
+                    key={item.id}
                     type="button"
                     onClick={() => handleCategoryClick(item.slug, item.id)}
                     className={navUnderlineClass(isActiveCat)}
@@ -326,17 +409,17 @@ export default function Navbar() {
           )}
         </nav>
 
-        {/* RIGHT: 4 Action Icons (Search, Wishlist, Cart, Account) + Mobile Hamburger */}
+        {/* RIGHT: Mobile (Wishlist, Account) | Desktop (Search, Wishlist, Cart, Account) */}
         <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           {isAuthenticated && <NotificationDropdown />}
 
-          {/* 1. Search Icon */}
+          {/* 1. Search Icon (Desktop only; mobile uses bottom nav Search) */}
           {!isApplicant && (
             <button
               type="button"
               onClick={() => setSearchOpen((v) => !v)}
               aria-label="Search products"
-              className="p-2 text-gray-700 hover:text-primary-600 hover:bg-gray-100 rounded-full transition"
+              className="hidden lg:inline-flex p-2 text-gray-700 hover:text-primary-600 hover:bg-gray-100 rounded-full transition"
             >
               <Search size={20} strokeWidth={1.75} />
             </button>
@@ -361,12 +444,12 @@ export default function Navbar() {
             </Link>
           )}
 
-          {/* 3. Shopping Bag / Cart Icon with Dynamic Count */}
+          {/* 3. Shopping Bag / Cart Icon (Desktop only; mobile uses elevated bottom nav Cart) */}
           {!isApplicant && !isAdmin && (
             <Link
               to="/cart"
               aria-label="Shopping Cart"
-              className="relative p-2 text-gray-700 hover:text-primary-600 hover:bg-gray-100 rounded-full transition flex items-center gap-1"
+              className="hidden lg:flex relative p-2 text-gray-700 hover:text-primary-600 hover:bg-gray-100 rounded-full transition items-center gap-1"
             >
               <ShoppingBag size={20} strokeWidth={1.75} />
               <span className="text-[11px] font-bold text-gray-700 hidden sm:inline">
@@ -535,144 +618,39 @@ export default function Navbar() {
               </div>
             )}
           </div>
-
-          {/* Mobile / Tablet Hamburger Button */}
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen((v) => !v)}
-            className="lg:hidden p-2 text-gray-700 hover:text-gray-900 rounded-lg"
-            aria-label="Toggle Navigation Menu"
-          >
-            {mobileMenuOpen ? <X size={22} /> : <Menu size={22} />}
-          </button>
         </div>
       </div>
 
-      {/* YUSHA-Style Live Search Bar & Autocomplete Dropdown */}
+      {/* Live Search Bar & Autocomplete Dropdown */}
       <LiveSearchBar
         isOpen={searchOpen}
         onClose={() => setSearchOpen(false)}
         isWholesale={isWholesaleContext}
       />
 
-      {/* Mobile & Tablet Drawer */}
-      {mobileMenuOpen && (
-        <div className="lg:hidden border-t border-gray-200 bg-white px-4 pt-3 pb-6 space-y-2 max-h-[80vh] overflow-y-auto">
-          {!isApplicant && (
-            <>
-              <div className="text-[10px] font-bold uppercase tracking-wider text-gray-400 px-2 pt-1">
-                {isWholesaleContext ? 'Wholesale Categories' : 'Categories'}
-              </div>
-              {resolvedPrimaryItems.map((item) => (
-                <button
-                  key={item.label}
-                  type="button"
-                  onClick={() => handleCategoryClick(item.slug, item.id)}
-                  className="w-full text-left px-3 py-2.5 rounded-xl text-sm font-semibold text-gray-800 hover:bg-primary-50 hover:text-primary-600 transition"
-                >
-                  {item.label}
-                </button>
-              ))}
+      {/* Mobile Menu Slide-Over Drawer (Reference Image 2) */}
+      <MobileMenuDrawer
+        isOpen={mobileMenuOpen}
+        onClose={() => setMobileMenuOpen(false)}
+        categories={navEligibleCategories}
+        isWholesaleContext={isWholesaleContext}
+        onSelectCategory={handleCategoryClick}
+        onFilterShortcut={handleFilterShortcut}
+      />
 
-              <button
-                type="button"
-                onClick={() => setMobileMoreOpen((v) => !v)}
-                className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-semibold text-gray-800 hover:bg-gray-50"
-              >
-                <span>More Categories</span>
-                <ChevronDown size={16} className={`transition-transform ${mobileMoreOpen ? 'rotate-180' : ''}`} />
-              </button>
-
-              {mobileMoreOpen && (
-                <div className="pl-4 space-y-1 border-l-2 border-primary-100 ml-3">
-                  {extraCategories.map((cat) => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => handleCategoryClick(cat.slug, cat.id)}
-                      className="w-full text-left px-3 py-2 text-xs font-semibold text-gray-700 hover:text-primary-600"
-                    >
-                      {cat.name}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => handleFilterShortcut('newArrival=true')}
-                    className="w-full text-left px-3 py-2 text-xs font-bold text-primary-700"
-                  >
-                    {isWholesaleContext ? 'New Wholesale Lots' : 'New Arrivals'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleFilterShortcut('onSale=true')}
-                    className="w-full text-left px-3 py-2 text-xs font-bold text-rose-600"
-                  >
-                    {isWholesaleContext ? 'Bulk Discount Offers' : 'Sale / Discount Products'}
-                  </button>
-                </div>
-              )}
-            </>
-          )}
-
-          {(isWholesale || isAdmin) && (
-            <>
-              <Link
-                to="/shop/wholesale"
-                onClick={() => setMobileMenuOpen(false)}
-                className="block px-3 py-2.5 rounded-xl text-sm font-semibold text-gray-800 hover:bg-primary-50"
-              >
-                Wholesale Home
-              </Link>
-              <Link
-                to="/wholesale/shop"
-                onClick={() => setMobileMenuOpen(false)}
-                className="block px-3 py-2.5 rounded-xl text-sm font-semibold text-primary-700 hover:bg-primary-50"
-              >
-                Wholesale Shop All
-              </Link>
-            </>
-          )}
-
-          {isWholesale && (
-            <Link
-              to="/wholesale/dashboard"
-              onClick={() => setMobileMenuOpen(false)}
-              className="block px-3 py-2.5 rounded-xl text-sm font-semibold text-gray-800 hover:bg-primary-50"
-            >
-              Wholesale Dashboard
-            </Link>
-          )}
-
-          {isAdmin && (
-            <Link
-              to="/admin/dashboard"
-              onClick={() => setMobileMenuOpen(false)}
-              className="block px-3 py-2.5 rounded-xl text-sm font-bold text-purple-700 hover:bg-purple-50"
-            >
-              Admin Dashboard
-            </Link>
-          )}
-
-          <div className="pt-3 border-t border-gray-100 space-y-1">
-            <Link
-              to="/track-order"
-              onClick={() => setMobileMenuOpen(false)}
-              className="flex items-center gap-2 px-3 py-2 text-sm font-semibold text-gray-700 hover:text-primary-600"
-            >
-              <Truck size={16} /> Track Order
-            </Link>
-            {!isApplicant && !isAdmin && (
-              <Link
-                to="/wishlist"
-                onClick={() => setMobileMenuOpen(false)}
-                className="flex items-center gap-2 px-3 py-2 text-sm font-semibold text-gray-700 hover:text-primary-600"
-              >
-                <Heart size={16} /> Wishlist ({wishlistCount})
-              </Link>
-            )}
-          </div>
-        </div>
-      )}
+      {/* Mobile Fixed Bottom Navigation Bar (Reference Image 1) */}
+      <MobileBottomNav
+        menuOpen={mobileMenuOpen}
+        searchOpen={searchOpen}
+        onToggleMenu={() => {
+          setSearchOpen(false);
+          setMobileMenuOpen((v) => !v);
+        }}
+        onToggleSearch={() => {
+          setMobileMenuOpen(false);
+          setSearchOpen((v) => !v);
+        }}
+      />
     </header>
   );
 }

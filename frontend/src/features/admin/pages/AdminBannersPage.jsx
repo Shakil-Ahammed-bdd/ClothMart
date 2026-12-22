@@ -398,6 +398,7 @@ export default function AdminBannersPage() {
           <ImageUploadField
             label="Banner Image (JPG, PNG, WebP)"
             value={formData.imageUrl}
+            aspectRatio={16 / 5}
             onChange={(url) => setFormData((p) => ({ ...p, imageUrl: url }))}
             onUploadFile={async (file, onProgress) => {
               const res = await uploadBannerImage(file, onProgress);

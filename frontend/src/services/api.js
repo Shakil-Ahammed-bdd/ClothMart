@@ -49,6 +49,8 @@ api.interceptors.response.use(
     if (error.response?.status === 401) {
       localStorage.removeItem('clothmart_token');
       localStorage.removeItem('clothmart_user');
+      sessionStorage.removeItem('clothmart_buy_now');
+      window.dispatchEvent(new CustomEvent('clothmart:user-logged-out'));
       // Redirect to login only if not already there
       if (!window.location.pathname.includes('/login')) {
         window.location.href = '/login';

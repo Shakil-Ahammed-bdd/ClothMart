@@ -4,6 +4,7 @@
 import jwt   from 'jsonwebtoken';
 import prisma from '../config/prismaClient.js';
 import { sendError } from '../utils/apiResponse.js';
+import { isEnvSuperAdmin } from './adminMiddleware.js';
 
 /**
  * protect – require a valid JWT Bearer token.
@@ -41,9 +42,13 @@ export const protect = async (req, res, next) => {
         where: { id: decoded.id },
         select: {
           id: true,
+          name: true,
           email: true,
+          avatar: true,
           role: true,
+          isSuperAdmin: true,
           isActive: true,
+          canAccessSupportChat: true,
           wholesaleApplication: {
             select: { status: true },
           },
@@ -51,7 +56,16 @@ export const protect = async (req, res, next) => {
       });
     } catch (dbErr) {
       if (decoded.email === 'admin@gmail.com' && decoded.role === 'ADMIN') {
-        user = { id: decoded.id, email: decoded.email, role: 'ADMIN', isActive: true };
+        user = {
+          id: decoded.id,
+          name: 'Admin',
+          email: decoded.email,
+          avatar: null,
+          role: 'ADMIN',
+          isSuperAdmin: true,
+          isActive: true,
+          canAccessSupportChat: true,
+        };
       }
     }
 
@@ -64,9 +78,13 @@ export const protect = async (req, res, next) => {
     // 4. Attach user to request so downstream handlers can use it
     req.user = {
       id: user.id,
+      name: user.name,
       email: user.email,
+      avatar: user.avatar || null,
       role: user.role,
+      isSuperAdmin: isEnvSuperAdmin(user),
       isActive: user.isActive,
+      canAccessSupportChat: user.canAccessSupportChat !== false,
       wholesaleStatus: user.wholesaleApplication?.status || null,
     };
     next();

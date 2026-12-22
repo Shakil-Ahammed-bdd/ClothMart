@@ -88,12 +88,17 @@ export function AuthProvider({ children }) {
     window.dispatchEvent(new CustomEvent('clothmart:user-logged-in'));
   };
 
-  /** Clear session */
+  /** Clear session and trigger cart isolation cleanup */
   const logout = () => {
+    const prevUserId = user?.id;
     setUser(null);
     setToken(null);
     localStorage.removeItem('clothmart_token');
     localStorage.removeItem('clothmart_user');
+    sessionStorage.removeItem('clothmart_buy_now');
+    window.dispatchEvent(
+      new CustomEvent('clothmart:user-logged-out', { detail: { prevUserId } })
+    );
   };
 
   // Role helpers
@@ -102,6 +107,7 @@ export function AuthProvider({ children }) {
     user?.wholesaleApplication?.status ||
     (user?.role === 'WHOLESALE_CUSTOMER' ? 'APPROVED' : 'NOT_APPLIED');
   const isAdmin = user?.role === 'ADMIN';
+  const isSuperAdmin = isAdmin && Boolean(user?.isSuperAdmin);
   const isPendingWholesale = user?.role === 'CUSTOMER' && wholesaleStatus === 'PENDING';
   const isRejectedWholesale = user?.role === 'CUSTOMER' && wholesaleStatus === 'REJECTED';
   const isWholesale =
@@ -119,6 +125,7 @@ export function AuthProvider({ children }) {
         loading,
         isAuthenticated: !!token,
         isAdmin,
+        isSuperAdmin,
         isWholesale,
         isCustomer,
         isPendingWholesale,

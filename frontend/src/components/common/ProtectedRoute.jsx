@@ -118,6 +118,29 @@ export function WholesaleApplicantRoute({ children }) {
 }
 
 /**
+ * Strictly allows SUPER ADMIN only (role === 'ADMIN' && isSuperAdmin === true).
+ * Regular Admins, Staff, Wholesale, and Customers are blocked (/unauthorized).
+ */
+export function SuperAdminRoute({ children }) {
+  const { isAuthenticated, isSuperAdmin, loading } = useAuth();
+  const location = useLocation();
+
+  if (loading) {
+    return <PageLoader message="Verifying Super Admin access..." />;
+  }
+
+  if (!isAuthenticated) {
+    return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  if (!isSuperAdmin) {
+    return <Navigate to="/unauthorized" replace />;
+  }
+
+  return children;
+}
+
+/**
  * Redirects already-authenticated users away from /login and /register to their home route.
  */
 export function PublicAuthRoute({ children }) {

@@ -36,6 +36,20 @@ export const register = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
+const extractClientMeta = (req) => {
+  const city = req.headers['x-vercel-ip-city'];
+  const country = req.headers['x-vercel-ip-country'];
+  const location = [city ? decodeURIComponent(String(city)) : null, country ? String(country) : null]
+    .filter(Boolean)
+    .join(', ');
+  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return {
+    userAgent: String(req.headers['user-agent'] || ''),
+    ip: forwarded || req.ip || req.socket?.remoteAddress || null,
+    location: location || null,
+  };
+};
+
 /**
  * POST /api/auth/login
  * Public – login any user role.
@@ -44,7 +58,7 @@ export const login = async (req, res, next) => {
   try {
     if (!checkValidation(req, res)) return;
     const { email, password } = req.body;
-    const result = await authService.loginUser({ email, password });
+    const result = await authService.loginUser({ email, password }, extractClientMeta(req));
     sendSuccess(res, result, 'Login successful');
   } catch (err) { next(err); }
 };
@@ -58,7 +72,7 @@ export const googleLogin = async (req, res, next) => {
   try {
     if (!checkValidation(req, res)) return;
     const { idToken } = req.body;
-    const result = await authService.googleLoginUser({ idToken });
+    const result = await authService.googleLoginUser({ idToken }, undefined, extractClientMeta(req));
     sendSuccess(res, result, 'Google sign-in successful');
   } catch (err) { next(err); }
 };

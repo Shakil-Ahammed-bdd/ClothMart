@@ -20,8 +20,10 @@ import reviewRoutes       from './routes/review.routes.js';
 import wishlistRoutes     from './routes/wishlist.routes.js';
 import returnRoutes       from './routes/return.routes.js';
 import supportRoutes      from './routes/support.routes.js';
+import supportChatRoutes  from './routes/supportChat.routes.js';
 import storefrontRoutes   from './routes/storefront.routes.js';
 import courierRoutes      from './routes/courier.routes.js';
+import businessFinanceRoutes from './routes/businessFinance.routes.js';
 
 const app = express();
 
@@ -34,7 +36,7 @@ const envOrigins = (process.env.CLIENT_URL || '')
   .map(normalizeOrigin)
   .filter(Boolean);
 
-const allowedOrigins = new Set([
+export const allowedOrigins = new Set([
   'https://clothmart.app',
   'https://www.clothmart.app',
   'https://clothmartshop.vercel.app',
@@ -131,6 +133,7 @@ app.use('/api/auth',          authRoutes);
 app.use('/api/products',      productRoutes);
 app.use('/api/categories',    categoryRoutes);
 app.use('/api/wholesale',     wholesaleRoutes);
+app.use('/api/admin/business-finance', businessFinanceRoutes);
 app.use('/api/admin',         adminRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/orders',        orderRoutes);
@@ -139,6 +142,7 @@ app.use('/api/reviews',       reviewRoutes);
 app.use('/api/wishlist',      wishlistRoutes);
 app.use('/api/returns',       returnRoutes);
 app.use('/api/support',       supportRoutes);
+app.use('/api/support-chat',  supportChatRoutes);
 app.use('/api/storefront',    storefrontRoutes);
 app.use('/api/courier',       courierRoutes);
 

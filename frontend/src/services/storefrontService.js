@@ -2,6 +2,10 @@
 import api from './api.js';
 
 export const getStorefrontConfig = () => api.get('/storefront/config').then((r) => r.data);
+export const getPublicFooterLinks = (storefront = 'RETAIL') =>
+  api.get('/storefront/footer-links', { params: { storefront } }).then((r) => r.data);
+export const getPublicPageContent = (slug) =>
+  api.get(`/storefront/pages/${encodeURIComponent(slug)}`).then((r) => r.data);
 export const subscribeNewsletter = (email) =>
   api.post('/storefront/newsletter/subscribe', { email }).then((r) => r.data);
 

@@ -2,6 +2,7 @@
 // Complete Admin Analytics & Reports Dashboard with Asia/Dhaka GMT+6 reporting, channel comparison, and CSV export.
 
 import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import {
   BarChart3,
   TrendingUp,
@@ -12,12 +13,15 @@ import {
   Download,
   Layers,
   RotateCcw,
+  Wallet,
 } from 'lucide-react';
+import { useAuth } from '../../../context/AuthContext.jsx';
 import { getAnalyticsOverview, downloadReportCSV } from '../services/adminService.js';
 import Button from '../../../components/common/Button.jsx';
 import Loader from '../../../components/common/Loader.jsx';
 
 export default function AnalyticsPage() {
+  const { isSuperAdmin } = useAuth();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -85,7 +89,17 @@ export default function AnalyticsPage() {
           <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-purple-700 bg-purple-50 px-2.5 py-0.5 rounded-full mb-1">
             <BarChart3 size={13} /> Business Intelligence &amp; Reports
           </div>
-          <h1 className="text-2xl font-black text-gray-900 tracking-tight">Platform Analytics</h1>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-2xl font-black text-gray-900 tracking-tight">Platform Analytics</h1>
+            {isSuperAdmin && (
+              <Link
+                to="/admin/business-finance"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-pink-600 to-amber-500 hover:from-pink-500 hover:to-amber-400 text-white text-xs font-bold shadow-sm hover:shadow-md transition-all"
+              >
+                <Wallet size={14} /> Business &amp; Finance
+              </Link>
+            )}
+          </div>
           <p className="text-gray-500 text-xs sm:text-sm mt-0.5">
             Reporting Timezone: <strong>Asia/Dhaka (GMT+6)</strong>. Cancelled orders are strictly excluded from net revenue.
           </p>

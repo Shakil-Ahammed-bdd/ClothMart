@@ -4,7 +4,7 @@
 export default function ProductCardBase({ children, className = '' }) {
   return (
     <div
-      className={`card flex flex-col justify-between hover:shadow-lg transition-all duration-200 border border-gray-100 ${className}`}
+      className={`card cm-card-hover flex flex-col justify-between hover:shadow-lg transition-shadow duration-250 border border-gray-100 ${className}`}
     >
       {children}
     </div>

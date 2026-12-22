@@ -1,11 +1,11 @@
 // frontend/src/components/common/Footer.jsx
 // Platform footer with Bangladesh clothing retail & wholesale details.
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Phone, Mail, MapPin, ShieldCheck, Truck, RefreshCw, Send } from 'lucide-react';
+import { Phone, Mail, MapPin, Send } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { subscribeNewsletter } from '../../services/storefrontService.js';
+import { subscribeNewsletter, getPublicFooterLinks } from '../../services/storefrontService.js';
 import ClothMartLogo from './ClothMartLogo.jsx';
 
 export default function Footer() {
@@ -15,6 +15,27 @@ export default function Footer() {
   const [nlMsg, setNlMsg] = useState('');
   const [nlErr, setNlErr] = useState('');
   const [nlLoading, setNlLoading] = useState(false);
+  const [policyLinks, setPolicyLinks] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    const storefront = isWholesale ? 'WHOLESALE' : 'RETAIL';
+    const loadLinks = () => {
+      getPublicFooterLinks(storefront)
+        .then((res) => {
+          if (active) setPolicyLinks(Array.isArray(res.data) ? res.data : []);
+        })
+        .catch(() => {
+          if (active) setPolicyLinks([]);
+        });
+    };
+    loadLinks();
+    window.addEventListener('clothmart:footer-updated', loadLinks);
+    return () => {
+      active = false;
+      window.removeEventListener('clothmart:footer-updated', loadLinks);
+    };
+  }, [isWholesale]);
 
   const handleSubscribe = async (e) => {
     e.preventDefault();
@@ -34,37 +55,6 @@ export default function Footer() {
   return (
     <footer className="bg-gray-900 text-gray-300 pt-12 pb-8 border-t border-gray-800">
       <div className="container-page">
-        {/* Value Propositions */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pb-10 border-b border-gray-800 mb-10">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 rounded-xl bg-gray-800 flex items-center justify-center text-primary-400">
-              <Truck size={24} />
-            </div>
-            <div>
-              <h4 className="font-semibold text-white">Cash on Delivery</h4>
-              <p className="text-xs text-gray-400 mt-0.5">Reliable delivery all across Bangladesh</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 rounded-xl bg-gray-800 flex items-center justify-center text-primary-400">
-              <ShieldCheck size={24} />
-            </div>
-            <div>
-              <h4 className="font-semibold text-white">Verified Wholesale Pricing</h4>
-              <p className="text-xs text-gray-400 mt-0.5">Direct manufacturer & bulk trade discounts</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 rounded-xl bg-gray-800 flex items-center justify-center text-primary-400">
-              <RefreshCw size={24} />
-            </div>
-            <div>
-              <h4 className="font-semibold text-white">Quality Guarantee</h4>
-              <p className="text-xs text-gray-400 mt-0.5">100% authentic apparel & premium fabrics</p>
-            </div>
-          </div>
-        </div>
-
         {/* Main Footer Links */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-8 mb-12">
           {/* Brand Info */}
@@ -129,22 +119,34 @@ export default function Footer() {
           <div>
             <h5 className="text-sm font-semibold text-white mb-3">Policies &amp; Support</h5>
             <ul className="space-y-2 text-xs text-gray-400">
-              <li><Link to="/track-order" className="hover:text-primary-400">Track Order</Link></li>
-              <li><Link to="/about" className="hover:text-primary-400">About Us</Link></li>
-              <li><Link to="/faq" className="hover:text-primary-400">FAQ</Link></li>
-              <li><Link to="/shipping-policy" className="hover:text-primary-400">Shipping Policy</Link></li>
-              <li><Link to="/return-policy" className="hover:text-primary-400">Return Policy</Link></li>
-              <li><Link to="/exchange-policy" className="hover:text-primary-400">Exchange Policy</Link></li>
-              <li><Link to="/refund-policy" className="hover:text-primary-400">Refund Policy</Link></li>
-              <li><Link to="/contact" className="hover:text-primary-400">Contact Support</Link></li>
+              {policyLinks.map((link) => {
+                // Admin Portal link visibility never weakens auth; only show link to authenticated Admins
+                if (link.url === '/admin/dashboard' && !isAdmin) return null;
+                const isExternal = /^https?:\/\//i.test(link.url);
+                return (
+                  <li key={link.id}>
+                    {isExternal ? (
+                      <a
+                        href={link.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="hover:text-primary-400"
+                      >
+                        {link.title}
+                      </a>
+                    ) : (
+                      <Link to={link.url} className="hover:text-primary-400">
+                        {link.title}
+                      </Link>
+                    )}
+                  </li>
+                );
+              })}
               {isAuthenticated && !isApplicant && !isAdmin && (
                 <>
                   <li><Link to="/orders" className="hover:text-primary-400">My Orders</Link></li>
                   <li><Link to="/returns" className="hover:text-primary-400">Returns &amp; Exchanges</Link></li>
                 </>
-              )}
-              {isAdmin && (
-                <li><Link to="/admin/dashboard" className="hover:text-primary-400">Admin Portal</Link></li>
               )}
             </ul>
           </div>

@@ -3,28 +3,30 @@
 
 import { NavLink } from 'react-router-dom';
 import {
-  LayoutDashboard,
-  Package,
-  Layers,
-  Boxes,
-  Users,
   Building2,
+  CreditCard,
   FileCheck,
-  ShoppingBag,
+  Globe,
+  History,
+  Image as ImageIcon,
+  Layers,
+  LayoutDashboard,
+  LogOut,
+  MessageSquare,
+  MessageSquareHeart,
+  Package,
+  Settings,
   ShieldCheck,
+  ShoppingBag,
+  Store,
+  Tag,
+  Truck,
+  Users,
+  Wallet,
+  X,
   BarChart3,
   Bell,
-  Settings,
-  LogOut,
-  X,
-  Store,
-  Truck,
-  CreditCard,
-  Tag,
-  Globe,
-  Image as ImageIcon,
-  MessageSquare,
-  History,
+  Boxes,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
@@ -32,7 +34,7 @@ import { useAuth } from '../../../context/AuthContext.jsx';
 import ClothMartLogo from '../../../components/common/ClothMartLogo.jsx';
 
 export default function AdminSidebar({ isOpen, onClose, collapsed, onToggleCollapse }) {
-  const { user, logout } = useAuth();
+  const { user, isSuperAdmin, logout } = useAuth();
 
   const navigationSections = [
     {
@@ -48,6 +50,7 @@ export default function AdminSidebar({ isOpen, onClose, collapsed, onToggleColla
         { to: '/admin/products', label: 'Products & Variants', icon: <Package size={17} /> },
         { to: '/admin/categories', label: 'Categories', icon: <Layers size={17} /> },
         { to: '/admin/inventory', label: 'Inventory Control', icon: <Boxes size={17} /> },
+        { to: '/admin/support-chat', label: 'Support Chat', icon: <MessageSquareHeart size={17} /> },
         { to: '/admin/engagement', label: 'Reviews, Returns & Support', icon: <MessageSquare size={17} /> },
       ],
     },
@@ -56,7 +59,12 @@ export default function AdminSidebar({ isOpen, onClose, collapsed, onToggleColla
       items: [
         { to: '/admin/orders', label: 'Orders & Fulfillment', icon: <ShoppingBag size={17} /> },
         { to: '/admin/delivery', label: 'Delivery & Shipments', icon: <Truck size={17} /> },
-        { to: '/admin/finance', label: 'Finance & Transactions', icon: <CreditCard size={17} /> },
+        ...(isSuperAdmin
+          ? [
+              { to: '/admin/business-finance', label: 'Business Finance & Investment', icon: <Wallet size={17} /> },
+              { to: '/admin/finance', label: 'Finance & Transactions', icon: <CreditCard size={17} /> },
+            ]
+          : []),
       ],
     },
     {
