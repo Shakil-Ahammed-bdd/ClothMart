@@ -2,7 +2,7 @@
 // Minimalist YUSHA-inspired retail product card matching the reference listing design.
 // Clicking the card/image/title navigates to /shop/retail/:slug; includes quick-add bag & wishlist.
 
-import { useState } from 'react';
+import { useState, memo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ShoppingBag, Heart, Check } from 'lucide-react';
 import { formatPrice } from '../../../utils/formatters.js';
@@ -14,7 +14,7 @@ import {
 import { useCart } from '../../../context/CartContext.jsx';
 import { useWishlist } from '../../../context/WishlistContext.jsx';
 
-export default function RetailProductCard({ product }) {
+function RetailProductCard({ product }) {
   const navigate = useNavigate();
   const { addItem } = useCart();
   const { isWishlisted, toggleWishlist } = useWishlist();
@@ -78,6 +78,7 @@ export default function RetailProductCard({ product }) {
           alt={product.name}
           className="h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
           loading="lazy"
+          decoding="async"
         />
 
         {/* Top-right Wishlist Heart */}
@@ -149,3 +150,5 @@ export default function RetailProductCard({ product }) {
     </div>
   );
 }
+
+export default memo(RetailProductCard);

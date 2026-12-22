@@ -58,7 +58,7 @@ const computeVisibleCategoryCount = (containerWidth, items, reservedWidth = 100)
   return Math.max(items.length > 0 ? 1 : 0, count);
 };
 
-export default function Navbar({ hideLogoDuringIntro = false }) {
+export default function Navbar() {
   const {
     user,
     isAuthenticated,
@@ -259,10 +259,7 @@ export default function Navbar({ hideLogoDuringIntro = false }) {
         {/* LEFT: Brand Logo */}
         <Link
           to={homeRoute}
-          data-intro-logo-target="navbar"
-          className={`flex items-center shrink-0 group transition-opacity duration-500 ${
-            hideLogoDuringIntro ? 'opacity-0' : 'opacity-100'
-          }`}
+          className="flex items-center shrink-0 group"
         >
           <ClothMartLogo
             variant="horizontal"
