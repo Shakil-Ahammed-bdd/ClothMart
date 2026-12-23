@@ -20,6 +20,8 @@ import Button from './Button.jsx';
 
 export const ASPECT_PRESETS = [
   { id: '16:5', label: '16:5 Banner', value: 16 / 5 },
+  { id: '16:6', label: '16:6 Taller Banner', value: 16 / 6 },
+  { id: '16:7', label: '16:7 Taller Banner', value: 16 / 7 },
   { id: '16:9', label: '16:9 Wide', value: 16 / 9 },
   { id: '3:2', label: '3:2 Photo', value: 3 / 2 },
   { id: '1:1', label: '1:1 Square', value: 1 },

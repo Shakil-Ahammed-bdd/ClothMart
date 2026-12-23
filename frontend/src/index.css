@@ -191,6 +191,20 @@
   100% { background-position: -200% 0; }
 }
 
+@keyframes cmBannerRollIn {
+  from {
+    transform: translate3d(100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.cm-banner-roll-in {
+  animation: cmBannerRollIn 1500ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform;
+}
+
 /* Respect system reduced-motion preferences */
 @media (prefers-reduced-motion: reduce) {
   html {
@@ -200,7 +214,8 @@
   .cm-chat-window-enter,
   .cm-message-enter,
   .cm-heart-pop,
-  .cm-skeleton {
+  .cm-skeleton,
+  .cm-banner-roll-in {
     animation: none !important;
   }
   .cm-reveal {

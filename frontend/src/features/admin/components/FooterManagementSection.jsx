@@ -177,7 +177,7 @@ export default function FooterManagementSection() {
     try {
       const res = await adminApi.restoreDefaultFooterLinks();
       setLinks(res.data || []);
-      setFeedback({ type: 'success', message: 'Default Policies & Support links restored.' });
+      setFeedback({ type: 'success', message: 'Default Policy & Support links restored.' });
       notifyFooterUpdated();
     } catch (err) {
       setFeedback({ type: 'error', message: err.response?.data?.message || 'Failed to restore defaults.' });
@@ -238,7 +238,7 @@ export default function FooterManagementSection() {
           <div>
             <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
               <Link2 size={18} className="text-pink-600" />
-              Footer Management &rarr; Policies &amp; Support
+              Footer Management &rarr; Policy &amp; Support
             </h2>
             <p className="text-xs text-gray-500 mt-0.5">
               Manage footer links, order, Retail/Wholesale visibility, and enabled status. Changes persist in PostgreSQL.

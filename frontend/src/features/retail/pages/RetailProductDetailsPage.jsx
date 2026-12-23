@@ -28,6 +28,7 @@ import {
   Info,
 } from 'lucide-react';
 import * as retailService from '../services/retailService.js';
+import RetailProductCard from '../components/RetailProductCard.jsx';
 import ProductReviewsSection from '../../products/components/ProductReviewsSection.jsx';
 import ProductImageLightbox from '../../products/components/ProductImageLightbox.jsx';
 import Loader from '../../../components/common/Loader.jsx';
@@ -113,12 +114,68 @@ export default function RetailProductDetailsPage() {
   const [activeTab, setActiveTab] = useState('description');
   const [relatedPage, setRelatedPage] = useState(0);
 
+  // Dedicated Related Products section (below Customer Reviews)
+  const [bottomRelatedProducts, setBottomRelatedProducts] = useState([]);
+  const [loadingBottomRelated, setLoadingBottomRelated] = useState(false);
+
   useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [slug]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadBottomRelated(currentProduct) {
+      const fallback = Array.isArray(currentProduct.relatedProducts)
+        ? currentProduct.relatedProducts
+        : [];
+      const dedupeAndSort = (items) => {
+        const seen = new Set();
+        const result = [];
+        for (const item of items) {
+          if (!item || item.id === currentProduct.id || item.slug === currentProduct.slug) continue;
+          if (seen.has(item.id)) continue;
+          if (item.isActive === false) continue;
+          seen.add(item.id);
+          result.push(item);
+        }
+        return result
+          .sort((a, b) => {
+            const aSame = a.categoryId === currentProduct.categoryId ? 1 : 0;
+            const bSame = b.categoryId === currentProduct.categoryId ? 1 : 0;
+            return bSame - aSame;
+          })
+          .slice(0, 8);
+      };
+
+      if (!currentProduct.categoryId) {
+        if (!cancelled) setBottomRelatedProducts(dedupeAndSort(fallback));
+        return;
+      }
+
+      try {
+        setLoadingBottomRelated(true);
+        const res = await retailService.getRetailProducts({
+          categoryId: currentProduct.categoryId,
+          limit: 9,
+        });
+        const sameCategory = res.data?.products || [];
+        const merged = dedupeAndSort([...sameCategory, ...fallback]);
+        if (!cancelled) setBottomRelatedProducts(merged);
+      } catch {
+        if (!cancelled) setBottomRelatedProducts(dedupeAndSort(fallback));
+      } finally {
+        if (!cancelled) setLoadingBottomRelated(false);
+      }
+    }
+
     async function loadProduct() {
       try {
         setLoading(true);
         setError('');
+        setBottomRelatedProducts([]);
         const res = await retailService.getRetailProductBySlug(slug);
+        if (cancelled) return;
         const data = res.data;
         setProduct(data);
         setActiveImage(getProductImageUrl(data.images));
@@ -149,13 +206,22 @@ export default function RetailProductDetailsPage() {
         } catch {
           // ignore
         }
+
+        // Load related products non-blockingly so main details render immediately
+        loadBottomRelated(data);
       } catch (err) {
-        setError(err.response?.data?.message || 'Unable to load product details.');
+        if (!cancelled) {
+          setError(err.response?.data?.message || 'Unable to load product details.');
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
     if (slug) loadProduct();
+
+    return () => {
+      cancelled = true;
+    };
   }, [slug]);
 
   if (loading) return <Loader message="Loading product details..." />;
@@ -895,6 +961,53 @@ export default function RetailProductDetailsPage() {
             )}
           </div>
         </section>
+
+        {/* ── Related Products (directly below Customer Reviews) ── */}
+        {(loadingBottomRelated || bottomRelatedProducts.length > 0) && (
+          <section className="mt-10" aria-labelledby="related-products-heading">
+            <div className="flex items-end justify-between mb-5">
+              <div>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-primary-600 block">
+                  {product.category?.name ? `More in ${product.category.name}` : 'You May Also Like'}
+                </span>
+                <h2
+                  id="related-products-heading"
+                  className="text-lg sm:text-xl font-black text-gray-900"
+                >
+                  Related Products
+                </h2>
+              </div>
+              <Link
+                to={
+                  product.category?.slug
+                    ? `/category/${product.category.slug}`
+                    : '/shop/retail'
+                }
+                className="text-xs font-bold text-primary-600 hover:underline whitespace-nowrap"
+              >
+                View All →
+              </Link>
+            </div>
+
+            {loadingBottomRelated && bottomRelatedProducts.length === 0 ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="animate-pulse space-y-2.5">
+                    <div className="aspect-[3/4] w-full rounded-lg bg-gray-200" />
+                    <div className="h-3.5 w-3/4 rounded bg-gray-200" />
+                    <div className="h-3.5 w-1/3 rounded bg-gray-200" />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+                {bottomRelatedProducts.map((rel) => (
+                  <RetailProductCard key={rel.id} product={rel} />
+                ))}
+              </div>
+            )}
+          </section>
+        )}
       </div>
 
       {/* Image Zoom Fullscreen Preview Lightbox */}

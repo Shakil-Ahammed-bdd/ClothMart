@@ -90,6 +90,7 @@ export default function WholesaleProductDetailsPage() {
 
   const [product, setProduct] = useState(null);
   const [relatedProducts, setRelatedProducts] = useState([]);
+  const [loadingRelated, setLoadingRelated] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -107,11 +108,46 @@ export default function WholesaleProductDetailsPage() {
   }, [slug]);
 
   useEffect(() => {
+    let cancelled = false;
+
+    async function loadRelated(currentProduct) {
+      try {
+        setLoadingRelated(true);
+        const relatedRes = await wholesaleService.getWholesaleProducts({
+          categoryId: currentProduct.categoryId,
+          limit: 9,
+        });
+        if (cancelled) return;
+        const raw = relatedRes.data?.products || [];
+        const seen = new Set();
+        const filtered = [];
+        for (const item of raw) {
+          if (!item || item.id === currentProduct.id || item.slug === currentProduct.slug) continue;
+          if (seen.has(item.id)) continue;
+          if (item.isActive === false) continue;
+          seen.add(item.id);
+          filtered.push(item);
+        }
+        filtered.sort((a, b) => {
+          const aSame = a.categoryId === currentProduct.categoryId ? 1 : 0;
+          const bSame = b.categoryId === currentProduct.categoryId ? 1 : 0;
+          return bSame - aSame;
+        });
+        setRelatedProducts(filtered.slice(0, 8));
+      } catch {
+        // ignore related load errors
+      } finally {
+        if (!cancelled) setLoadingRelated(false);
+      }
+    }
+
     async function loadProduct() {
       try {
         setLoading(true);
         setError('');
+        setRelatedProducts([]);
         const res = await wholesaleService.getWholesaleProductBySlug(slug);
+        if (cancelled) return;
         const data = res.data;
         setProduct(data);
         setActiveImgIdx(0);
@@ -125,26 +161,24 @@ export default function WholesaleProductDetailsPage() {
         setSelectedSize(firstEligible?.size || '');
         setSelectedColor(firstEligible?.color || '');
         setBulkQty(moqVal);
+        setActiveTab('description');
 
-        try {
-          const relatedRes = await wholesaleService.getWholesaleProducts({
-            categoryId: data.categoryId,
-            limit: 6,
-          });
-          setRelatedProducts(
-            (relatedRes.data?.products || []).filter((p) => p.slug !== slug)
-          );
-        } catch {
-          // ignore related load errors
-        }
+        // Load related wholesale products non-blockingly
+        loadRelated(data);
       } catch (err) {
-        setError(err.response?.data?.message || 'Failed to load wholesale product details.');
+        if (!cancelled) {
+          setError(err.response?.data?.message || 'Failed to load wholesale product details.');
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
 
     if (slug) loadProduct();
+
+    return () => {
+      cancelled = true;
+    };
   }, [slug]);
 
   if (loading) {
@@ -735,30 +769,45 @@ export default function WholesaleProductDetailsPage() {
           </div>
         </section>
 
-        {/* Related Wholesale Products Grid */}
-        {relatedProducts.length > 0 && (
-          <section className="mt-10">
+        {/* Related Products Grid (directly below Customer Reviews) */}
+        {(loadingRelated || relatedProducts.length > 0) && (
+          <section className="mt-10" aria-labelledby="wholesale-related-products-heading">
             <div className="flex items-end justify-between mb-5">
               <div>
                 <span className="text-[11px] font-bold uppercase tracking-wider text-primary-600 block">
                   Similar B2B Inventory
                 </span>
-                <h2 className="text-lg sm:text-xl font-black text-gray-900">
-                  Related Wholesale Lots
+                <h2
+                  id="wholesale-related-products-heading"
+                  className="text-lg sm:text-xl font-black text-gray-900"
+                >
+                  Related Products
                 </h2>
               </div>
               <Link
                 to="/wholesale/shop"
-                className="text-xs font-bold text-primary-600 hover:underline"
+                className="text-xs font-bold text-primary-600 hover:underline whitespace-nowrap"
               >
                 Explore All Lots →
               </Link>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-              {relatedProducts.slice(0, 5).map((rel) => (
-                <WholesaleProductCard key={rel.id} product={rel} />
-              ))}
-            </div>
+            {loadingRelated && relatedProducts.length === 0 ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="animate-pulse space-y-2.5">
+                    <div className="aspect-[3/4] w-full rounded-lg bg-gray-200" />
+                    <div className="h-3.5 w-3/4 rounded bg-gray-200" />
+                    <div className="h-3.5 w-1/3 rounded bg-gray-200" />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+                {relatedProducts.map((rel) => (
+                  <WholesaleProductCard key={rel.id} product={rel} />
+                ))}
+              </div>
+            )}
           </section>
         )}
       </div>

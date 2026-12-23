@@ -52,13 +52,72 @@ export default function Footer() {
       setNlLoading(false);
     }
   };
+  const normalizedUrl = (url = '') => String(url || '').trim().toLowerCase().replace(/\/+$/, '') || '/';
+
+  // Build Company links while honoring CMS-managed titles from DB if present
+  const cmsByUrl = new Map(policyLinks.map((l) => [normalizedUrl(l.url), l]));
+  const aboutCms = cmsByUrl.get('/about');
+  const contactCms = cmsByUrl.get('/contact');
+
+  const companyLinks = [
+    { key: 'about', title: aboutCms?.title || 'About Us', url: '/about' },
+    { key: 'contact', title: contactCms?.title || 'Contact Us', url: '/contact' },
+    ...(isWholesale
+      ? [
+          { key: 'ws-home', title: 'Wholesale Home', url: '/shop/wholesale' },
+          { key: 'ws-shop', title: 'Wholesale Shop All', url: '/wholesale/shop' },
+          { key: 'ws-dash', title: 'B2B Dashboard', url: '/wholesale/dashboard' },
+          { key: 'ws-cart', title: 'Bulk Cart', url: '/cart' },
+          { key: 'ws-orders', title: 'Wholesale Orders', url: '/orders' },
+        ]
+      : isApplicant
+      ? [
+          { key: 'ws-status', title: 'Application Status', url: '/wholesale/application-status' },
+          ...(isRejectedWholesale
+            ? [{ key: 'ws-apply', title: 'Update Application', url: '/wholesale/apply' }]
+            : []),
+        ]
+      : !isAuthenticated
+      ? [
+          { key: 'ws-reg', title: 'Wholesale Registration', url: '/register', state: { accountType: 'WHOLESALE' } },
+          { key: 'ws-login', title: 'Wholesale Partner Sign In', url: '/login' },
+        ]
+      : []),
+  ];
+
+  // Build deduplicated Policy & Support links from DB + existing static policy/customer routes
+  const companyUrlSet = new Set(['/about', '/contact']);
+  const seenPolicyUrls = new Set();
+  const policyAndSupportLinks = [];
+  const pushPolicyLink = (item) => {
+    const key = normalizedUrl(item.url);
+    if (companyUrlSet.has(key) || seenPolicyUrls.has(key)) return;
+    if (key === '/admin/dashboard' && !isAdmin) return;
+    seenPolicyUrls.add(key);
+    policyAndSupportLinks.push(item);
+  };
+
+  for (const link of policyLinks) {
+    pushPolicyLink({
+      key: `cms-${link.id}`,
+      title: link.title,
+      url: link.url,
+    });
+  }
+  pushPolicyLink({ key: 'static-terms', title: 'Terms & Conditions', url: '/terms' });
+  pushPolicyLink({ key: 'static-privacy', title: 'Privacy Policy', url: '/privacy' });
+  if (isAuthenticated && !isApplicant && !isAdmin) {
+    pushPolicyLink({ key: 'cust-orders', title: 'My Orders', url: '/orders' });
+    pushPolicyLink({ key: 'cust-returns', title: 'Returns & Exchanges', url: '/returns' });
+  }
+
   return (
-    <footer className="bg-gray-900 text-gray-300 pt-12 pb-8 border-t border-gray-800">
+    <footer className="bg-gray-900 text-gray-300 pt-12 pb-8 border-t border-gray-800 overflow-x-clip">
       <div className="container-page">
         {/* Main Footer Links */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-8 mb-12">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 mb-12">
           {/* Brand Info */}
-          <div>
+          <div className="min-w-0">
             <div className="mb-4">
               <ClothMartLogo variant="horizontal" size="md" tone="dark" />
             </div>
@@ -66,93 +125,74 @@ export default function Footer() {
               Bangladesh premier clothing commerce platform unifying retail apparel shopping and verified B2B wholesale trade.
             </p>
             <div className="space-y-1.5 text-xs text-gray-400">
-              <p className="flex items-center gap-2"><MapPin size={14} className="text-primary-500" /> Dhaka, Bangladesh</p>
-              <p className="flex items-center gap-2"><Phone size={14} className="text-primary-500" /> +880 1700-000000</p>
-              <p className="flex items-center gap-2"><Mail size={14} className="text-primary-500" /> support@clothmart.com</p>
+              <p className="flex items-center gap-2"><MapPin size={14} className="text-primary-500 shrink-0" /> <span>Dhaka, Bangladesh</span></p>
+              <p className="flex items-center gap-2"><Phone size={14} className="text-primary-500 shrink-0" /> <a href="tel:01516520790" className="hover:text-primary-400 transition-colors">01516520790</a></p>
+              <p className="flex items-center gap-2 break-all"><Mail size={14} className="text-primary-500 shrink-0" /> <span>support@clothmart.com</span></p>
             </div>
           </div>
 
-          {/* Role-Specific Storefront Links */}
-          {!isWholesale && !isApplicant && !isAdmin && (
-            <div>
-              <h5 className="text-sm font-semibold text-white mb-3">Retail Store</h5>
-              <ul className="space-y-2 text-xs text-gray-400">
-                <li><Link to="/shop/retail" className="hover:text-primary-400">Men&apos;s Apparel</Link></li>
-                <li><Link to="/shop/retail" className="hover:text-primary-400">Women&apos;s Fashion</Link></li>
-                <li><Link to="/shop/retail" className="hover:text-primary-400">Kids Collection</Link></li>
-                <li><Link to="/shop/retail" className="hover:text-primary-400">Seasonal Offers</Link></li>
-                <li><Link to="/shop/retail" className="hover:text-primary-400">New Arrivals</Link></li>
-              </ul>
-            </div>
-          )}
-
-          {(isWholesale || isApplicant || !isAuthenticated) && (
-            <div>
-              <h5 className="text-sm font-semibold text-white mb-3">Wholesale</h5>
-              <ul className="space-y-2 text-xs text-gray-400">
-                {isWholesale ? (
-                  <>
-                    <li><Link to="/shop/wholesale" className="hover:text-primary-400">Wholesale Home</Link></li>
-                    <li><Link to="/wholesale/shop" className="hover:text-primary-400">Wholesale Shop All</Link></li>
-                    <li><Link to="/wholesale/dashboard" className="hover:text-primary-400">B2B Dashboard</Link></li>
-                    <li><Link to="/cart" className="hover:text-primary-400">Bulk Cart</Link></li>
-                    <li><Link to="/orders" className="hover:text-primary-400">Wholesale Orders</Link></li>
-                  </>
-                ) : isApplicant ? (
-                  <>
-                    <li><Link to="/wholesale/application-status" className="hover:text-primary-400">Application Status</Link></li>
-                    {isRejectedWholesale && (
-                      <li><Link to="/wholesale/apply" className="hover:text-primary-400">Update Application</Link></li>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <li><Link to="/register" state={{ accountType: 'WHOLESALE' }} className="hover:text-primary-400">Wholesale Registration</Link></li>
-                    <li><Link to="/login" className="hover:text-primary-400">Wholesale Partner Sign In</Link></li>
-                  </>
-                )}
-              </ul>
-            </div>
-          )}
-
-          {/* Customer, Policies & Newsletter */}
-          <div>
-            <h5 className="text-sm font-semibold text-white mb-3">Policies &amp; Support</h5>
+          {/* Section 1: Company (replaces Retail Store; Row 1 on mobile) */}
+          <div className="min-w-0">
+            <h5 className="text-sm font-semibold text-white mb-3">Company</h5>
             <ul className="space-y-2 text-xs text-gray-400">
-              {policyLinks.map((link) => {
-                // Admin Portal link visibility never weakens auth; only show link to authenticated Admins
-                if (link.url === '/admin/dashboard' && !isAdmin) return null;
+              {companyLinks.map((link) => {
                 const isExternal = /^https?:\/\//i.test(link.url);
                 return (
-                  <li key={link.id}>
+                  <li key={link.key} className="break-words">
                     {isExternal ? (
                       <a
                         href={link.url}
                         target="_blank"
                         rel="noreferrer"
-                        className="hover:text-primary-400"
+                        className="hover:text-primary-400 transition-colors"
                       >
                         {link.title}
                       </a>
                     ) : (
-                      <Link to={link.url} className="hover:text-primary-400">
+                      <Link
+                        to={link.url}
+                        state={link.state}
+                        className="hover:text-primary-400 transition-colors"
+                      >
                         {link.title}
                       </Link>
                     )}
                   </li>
                 );
               })}
-              {isAuthenticated && !isApplicant && !isAdmin && (
-                <>
-                  <li><Link to="/orders" className="hover:text-primary-400">My Orders</Link></li>
-                  <li><Link to="/returns" className="hover:text-primary-400">Returns &amp; Exchanges</Link></li>
-                </>
-              )}
+            </ul>
+          </div>
+
+          {/* Section 2: Policy & Support (combined single section; Row 2 on mobile) */}
+          <div className="min-w-0">
+            <h5 className="text-sm font-semibold text-white mb-3">Policy &amp; Support</h5>
+            <ul className="space-y-2 text-xs text-gray-400">
+              {policyAndSupportLinks.map((link) => {
+                const isExternal = /^https?:\/\//i.test(link.url);
+                return (
+                  <li key={link.key} className="break-words">
+                    {isExternal ? (
+                      <a
+                        href={link.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="hover:text-primary-400 transition-colors"
+                      >
+                        {link.title}
+                      </a>
+                    ) : (
+                      <Link to={link.url} className="hover:text-primary-400 transition-colors">
+                        {link.title}
+                      </Link>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </div>
 
           {/* Newsletter */}
-          <div>
+          <div className="min-w-0">
             <h5 className="text-sm font-semibold text-white mb-3">Newsletter</h5>
             <p className="text-xs text-gray-400 mb-3">Get new arrivals and seasonal offer updates from ClothMart.</p>
             <form onSubmit={handleSubscribe} className="flex gap-2">
@@ -167,24 +207,19 @@ export default function Footer() {
               <button
                 type="submit"
                 disabled={nlLoading}
-                className="px-3 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold inline-flex items-center gap-1 disabled:opacity-50"
+                className="px-3 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold inline-flex items-center gap-1 disabled:opacity-50 shrink-0"
               >
                 <Send size={13} />
               </button>
             </form>
             {nlMsg && <p className="text-[11px] text-emerald-400 mt-2">{nlMsg}</p>}
             {nlErr && <p className="text-[11px] text-red-400 mt-2">{nlErr}</p>}
-            <div className="flex gap-3 mt-4 text-[11px] text-gray-500">
-              <Link to="/terms" className="hover:text-gray-300">Terms</Link>
-              <Link to="/privacy" className="hover:text-gray-300">Privacy</Link>
-            </div>
           </div>
         </div>
 
         {/* Bottom Bar */}
-        <div className="pt-6 border-t border-gray-800 text-center text-xs text-gray-500 flex flex-col sm:flex-row items-center justify-between gap-4">
+        <div className="pt-6 border-t border-gray-800 text-center text-xs text-gray-500 flex items-center justify-center">
           <p>© {new Date().getFullYear()} ClothMart. All rights reserved.</p>
-          <p>Built with React 19, Tailwind CSS, Express & Prisma ORM.</p>
         </div>
       </div>
     </footer>
