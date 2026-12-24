@@ -5,6 +5,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import Modal from '../../../components/common/Modal.jsx';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import {
   LayoutGrid,
@@ -1469,22 +1470,15 @@ export default function CustomerDashboard() {
         </div>
       </div>
 
-      {/* Order Details & Tracking Modal */}
-      {selectedOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-              <h3 className="text-base font-bold text-gray-900">
-                Order #{selectedOrder.id} Details
-              </h3>
-              <button
-                type="button"
-                onClick={() => setSelectedOrder(null)}
-                className="p-1 text-gray-500 hover:text-gray-900"
-              >
-                <X size={18} />
-              </button>
-            </div>
+      {/* Order Details & Tracking Modal (Portal via shared Modal component) */}
+      <Modal
+        isOpen={Boolean(selectedOrder)}
+        onClose={() => setSelectedOrder(null)}
+        title={selectedOrder ? `Order #${selectedOrder.id} Details` : 'Order Details'}
+        size="lg"
+      >
+        {selectedOrder && (
+          <div className="space-y-4">
             <div className="text-xs space-y-2">
               <div className="flex justify-between">
                 <span className="text-gray-500">Order Status:</span>
@@ -1550,8 +1544,8 @@ export default function CustomerDashboard() {
               </Button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
 
       {/* Portal mobile fixed Account Menu button & drawer directly to body so ancestor transforms never break fixed positioning */}
       {typeof document !== 'undefined' &&

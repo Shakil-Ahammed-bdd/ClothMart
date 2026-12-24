@@ -13,13 +13,34 @@ const fallbackOrderItems = [];
 const fallbackStatusHistories = [];
 let nextOrderId = 2001;
 
-// Valid lifecycle status transitions
+// Fixed authoritative delivery charges (never trust frontend-submitted delivery fees)
+export const DELIVERY_CHARGE_INSIDE_DHAKA = 70;
+export const DELIVERY_CHARGE_OUTSIDE_DHAKA = 120;
+
+export const resolveDeliveryCharge = (shippingAddress = {}) => {
+  const division = String(shippingAddress?.division || '').trim().toLowerCase();
+  const district = String(shippingAddress?.district || '').trim().toLowerCase();
+  const city = String(shippingAddress?.city || '').trim().toLowerCase();
+
+  const isInsideDhaka =
+    (division === 'dhaka' && district === 'dhaka') ||
+    (!division && district === 'dhaka') ||
+    (!division && !district && city.includes('dhaka'));
+
+  return {
+    deliveryZone: isInsideDhaka ? 'INSIDE_DHAKA' : 'OUTSIDE_DHAKA',
+    deliveryZoneLabel: isInsideDhaka ? 'Inside Dhaka' : 'Outside Dhaka',
+    deliveryCharge: isInsideDhaka ? DELIVERY_CHARGE_INSIDE_DHAKA : DELIVERY_CHARGE_OUTSIDE_DHAKA,
+  };
+};
+
+// Valid 3-Step lifecycle status transitions (legacy PROCESSING seamlessly maps into Step 2)
 export const VALID_TRANSITIONS = {
   PENDING: ['CONFIRMED', 'CANCELLED'],
-  CONFIRMED: ['PROCESSING', 'CANCELLED'],
-  PROCESSING: ['SHIPPED', 'CANCELLED'],
-  SHIPPED: ['DELIVERED'],
-  DELIVERED: [], // Terminal state – delivered orders cannot be transitioned or refunded here
+  CONFIRMED: ['SHIPPED', 'DELIVERED', 'PROCESSING', 'CANCELLED'],
+  PROCESSING: ['SHIPPED', 'DELIVERED', 'CANCELLED'],
+  SHIPPED: ['DELIVERED', 'CANCELLED'],
+  DELIVERED: [], // Terminal state – COD payment status remains managed separately
   CANCELLED: [], // Terminal state – cancelled orders cannot be revived
 };
 
@@ -334,7 +355,7 @@ export const createOrder = async ({
       }
 
       // b. Validate & apply coupon atomically if provided
-      let finalOrderTotal = totalAmount;
+      let discountedSubtotal = totalAmount;
       let couponDiscount = 0;
       let appliedCouponCode = null;
       if (couponCode && String(couponCode).trim()) {
@@ -360,15 +381,29 @@ export const createOrder = async ({
           throw err;
         }
         couponDiscount = couponCheck.discountAmount;
-        finalOrderTotal = couponCheck.finalTotal;
+        discountedSubtotal = couponCheck.finalTotal;
         appliedCouponCode = couponCheck.code;
       }
+
+      // c. Authoritative server-side Delivery Charge (Inside Dhaka: ৳70, Outside Dhaka: ৳120)
+      const { deliveryZone, deliveryZoneLabel, deliveryCharge } = resolveDeliveryCharge(shippingAddress);
+      const finalOrderTotal = Math.max(0, Number((discountedSubtotal + deliveryCharge).toFixed(2)));
+
+      const shippingSnapshot = {
+        ...shippingAddress,
+        deliveryZone,
+        deliveryZoneLabel,
+        deliveryCharge,
+        itemsSubtotal: Number(totalAmount.toFixed(2)),
+        discountAmount: Number(couponDiscount.toFixed(2)),
+        ...(appliedCouponCode ? { couponCode: appliedCouponCode } : {}),
+      };
 
       const combinedNotes = appliedCouponCode
         ? `${notes ? `${notes} ` : ''}[Coupon: ${appliedCouponCode}, Discount: -৳${couponDiscount.toLocaleString()}]`
         : notes;
 
-      // c. Create Order
+      // d. Create Order
       const newOrder = await tx.order.create({
         data: {
           userId,
@@ -376,7 +411,7 @@ export const createOrder = async ({
           status: 'PENDING',
           deliveryStatus: 'PENDING',
           totalAmount: finalOrderTotal,
-          shippingAddress,
+          shippingAddress: shippingSnapshot,
           paymentMethod,
           notes: combinedNotes,
           items: {
@@ -809,14 +844,23 @@ export const updateOrderStatusWorkflow = async (orderId, newStatus, adminUser, n
     }
 
     try {
+      const notifTitleMap = {
+        CONFIRMED: `Order #${order.id} Confirmed`,
+        PROCESSING: `Order #${order.id} Packing & Preparing`,
+        SHIPPED: `Order #${order.id} Packed & Shipped`,
+        DELIVERED: `Order #${order.id} Delivered`,
+        CANCELLED: `Order #${order.id} Cancelled`,
+      };
+      const notifMsgMap = {
+        CONFIRMED: `Your order #${order.id} has been confirmed. We are packing and preparing it for the courier.`,
+        PROCESSING: `Your order #${order.id} is being packed and prepared for dispatch.`,
+        SHIPPED: `Your order #${order.id} has been handed over to the courier and is on its way.`,
+        DELIVERED: `Your order #${order.id} has been delivered. Thank you for choosing ClothMart!`,
+        CANCELLED: `Your order #${order.id} has been cancelled.${trimmedNote ? ` Reason: ${trimmedNote}` : ''}`,
+      };
       await createNotification(order.userId, {
-        title: `Order #${order.id} Status: ${newStatus}`,
-        message:
-          newStatus === 'CANCELLED'
-            ? `Your order #${order.id} has been cancelled.${trimmedNote ? ` Reason: ${trimmedNote}` : ''}`
-            : newStatus === 'DELIVERED'
-            ? `Your order #${order.id} has been delivered. Thank you for choosing ClothMart!`
-            : `Your order #${order.id} is now ${newStatus.toLowerCase()}.`,
+        title: notifTitleMap[newStatus] || `Order #${order.id} Status: ${newStatus}`,
+        message: notifMsgMap[newStatus] || `Your order #${order.id} is now ${newStatus.toLowerCase()}.`,
         type: newStatus === 'CANCELLED' ? 'WARNING' : 'INFO',
         link: `/orders/${order.id}`,
       });

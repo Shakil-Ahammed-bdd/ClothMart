@@ -26,7 +26,6 @@ import { useWishlist } from '../../context/WishlistContext.jsx';
 import { getStorefrontConfig } from '../../services/storefrontService.js';
 import * as retailService from '../../features/retail/services/retailService.js';
 import * as wholesaleService from '../../features/wholesale/services/wholesaleService.js';
-import NotificationDropdown from './NotificationDropdown.jsx';
 import LiveSearchBar from './LiveSearchBar.jsx';
 import ClothMartLogo from './ClothMartLogo.jsx';
 import MobileBottomNav from './MobileBottomNav.jsx';
@@ -408,8 +407,6 @@ export default function Navbar() {
 
         {/* RIGHT: Mobile (Wishlist, Account) | Desktop (Search, Wishlist, Cart, Account) */}
         <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-          {isAuthenticated && <NotificationDropdown />}
-
           {/* 1. Search Icon (Desktop only; mobile uses bottom nav Search) */}
           {!isApplicant && (
             <button

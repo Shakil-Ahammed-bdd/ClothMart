@@ -25,7 +25,6 @@ import {
   Wallet,
   X,
   BarChart3,
-  Bell,
   Boxes,
   ChevronLeft,
   ChevronRight,
@@ -87,7 +86,6 @@ export default function AdminSidebar({ isOpen, onClose, collapsed, onToggleColla
       title: 'System',
       items: [
         { to: '/admin/admins', label: 'Admin Team & Roles', icon: <ShieldCheck size={17} /> },
-        { to: '/admin/notifications', label: 'Notifications', icon: <Bell size={17} /> },
         { to: '/admin/audit-logs', label: 'Audit Logs', icon: <History size={17} /> },
         { to: '/admin/settings', label: 'Settings', icon: <Settings size={17} /> },
       ],

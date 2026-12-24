@@ -1,7 +1,8 @@
 // frontend/src/features/customer/pages/CustomerOrdersPage.jsx
 // Customer Order History & Status Timeline Viewer.
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Package,
   Clock,
@@ -16,9 +17,13 @@ import {
 import { getMyOrders, getMyOrderById } from '../../../services/orderService.js';
 import Button from '../../../components/common/Button.jsx';
 import Modal from '../../../components/common/Modal.jsx';
+import OrderProgressTracker from '../../../components/common/OrderProgressTracker.jsx';
 import ShipmentTrackingCard from '../../../components/common/ShipmentTrackingCard.jsx';
+import { getOrderStageMeta } from '../../../utils/orderWorkflow.js';
+import { getOrderPriceBreakdown } from '../../../utils/orderPricing.js';
 
 export default function CustomerOrdersPage() {
+  const navigate = useNavigate();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -31,10 +36,13 @@ export default function CustomerOrdersPage() {
   // Details Modal
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
+  const detailReqRef = useRef(0);
 
-  const fetchOrders = async () => {
-    setLoading(true);
-    setError(null);
+  const fetchOrders = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const res = await getMyOrders({
         orderType: orderType === 'ALL' ? undefined : orderType,
@@ -44,73 +52,64 @@ export default function CustomerOrdersPage() {
       setOrders(res.data?.orders || []);
       setPagination(res.data?.pagination || { totalPages: 1, total: 0 });
     } catch (err) {
-      setError(err.response?.data?.message || err.message || 'Failed to load your orders');
+      if (!silent) {
+        setError(err.response?.data?.message || err.message || 'Failed to load your orders');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  };
+  }, [orderType, page]);
 
   useEffect(() => {
     fetchOrders();
-  }, [orderType, page]);
+  }, [fetchOrders]);
 
-  const handleOpenDetails = async (orderId) => {
+  // Live background sync every 30s while tab is visible so admin updates appear automatically
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        fetchOrders({ silent: true });
+      }
+    }, 30000);
+    return () => clearInterval(id);
+  }, [fetchOrders]);
+
+  const handleOpenDetails = async (order) => {
+    if (!order) return;
+    const reqId = ++detailReqRef.current;
+
+    // Open immediately with existing order data (0ms delay), then enrich in background
+    setSelectedOrder(order);
     setDetailsLoading(true);
     try {
-      const res = await getMyOrderById(orderId);
-      setSelectedOrder(res.data);
-    } catch (err) {
-      alert(err.response?.data?.message || 'Failed to load order details');
+      const res = await getMyOrderById(order.id);
+      if (detailReqRef.current === reqId && res.data) {
+        setSelectedOrder(res.data);
+      }
+    } catch {
+      // Keep displaying the order data already loaded from My Orders
     } finally {
-      setDetailsLoading(false);
+      if (detailReqRef.current === reqId) {
+        setDetailsLoading(false);
+      }
     }
   };
 
   const getStatusBadge = (status) => {
-    switch (status) {
-      case 'PENDING':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
-            <Clock size={12} /> Pending Approval
-          </span>
-        );
-      case 'CONFIRMED':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">
-            <CheckCircle size={12} /> Confirmed
-          </span>
-        );
-      case 'PROCESSING':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200">
-            <RefreshCw size={12} className="animate-spin" /> Processing & Packing
-          </span>
-        );
-      case 'SHIPPED':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-cyan-50 text-cyan-700 border border-cyan-200">
-            <Truck size={12} /> Out for Delivery
-          </span>
-        );
-      case 'DELIVERED':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-green-50 text-green-700 border border-green-200">
-            <CheckCircle size={12} /> Delivered
-          </span>
-        );
-      case 'CANCELLED':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-50 text-red-700 border border-red-200">
-            <XCircle size={12} /> Cancelled
-          </span>
-        );
-      default:
-        return (
-          <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700">
-            {status}
-          </span>
-        );
-    }
+    const meta = getOrderStageMeta(status);
+    const Icon =
+      meta.key === 'PENDING'
+        ? Clock
+        : meta.key === 'STEP_2'
+        ? Truck
+        : meta.key === 'DELIVERED'
+        ? CheckCircle
+        : XCircle;
+    return (
+      <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold ${meta.className}`}>
+        <Icon size={12} /> {meta.label}
+      </span>
+    );
   };
 
   return (
@@ -172,7 +171,7 @@ export default function CustomerOrdersPage() {
             <p className="text-xs text-gray-500 mb-6">
               You haven't placed any {orderType !== 'ALL' ? orderType.toLowerCase() : ''} orders yet.
             </p>
-            <Button variant="primary" onClick={() => (window.location.href = '/shop/retail')}>
+            <Button variant="primary" onClick={() => navigate('/shop/retail')}>
               Start Shopping
             </Button>
           </div>
@@ -181,56 +180,56 @@ export default function CustomerOrdersPage() {
             {orders.map((order) => (
               <div
                 key={order.id}
-                className="card p-5 sm:p-6 hover:shadow-md transition flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                className="card p-5 sm:p-6 hover:shadow-md transition space-y-4"
               >
-                <div>
-                  <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-2">
-                    <span className="text-base font-black text-gray-900">Order #{order.id}</span>
-                    <span
-                      className={`text-[11px] font-bold px-2 py-0.5 rounded-full uppercase ${
-                        order.orderType === 'WHOLESALE'
-                          ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
-                          : 'bg-primary-50 text-primary-700 border border-primary-200'
-                      }`}
-                    >
-                      {order.orderType}
-                    </span>
-                    {getStatusBadge(order.status)}
-                    {order.deliveryStatus && order.deliveryStatus !== order.status && (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                        <Truck size={11} /> {order.deliveryStatus.replace(/_/g, ' ')}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-2">
+                      <span className="text-base font-black text-gray-900">Order #{order.id}</span>
+                      <span
+                        className={`text-[11px] font-bold px-2 py-0.5 rounded-full uppercase ${
+                          order.orderType === 'WHOLESALE'
+                            ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                            : 'bg-primary-50 text-primary-700 border border-primary-200'
+                        }`}
+                      >
+                        {order.orderType}
                       </span>
+                      {getStatusBadge(order.status)}
+                    </div>
+                    {order.trackingNumber && (
+                      <p className="text-xs text-blue-700 font-semibold mb-1.5">
+                        Tracking: {order.trackingNumber} {order.deliveryPartner ? `(${order.deliveryPartner})` : ''}
+                      </p>
                     )}
-                  </div>
-                  {order.trackingNumber && (
-                    <p className="text-xs text-indigo-700 font-semibold mb-1.5">
-                      Tracking: {order.trackingNumber} {order.deliveryPartner ? `(${order.deliveryPartner})` : ''}
-                    </p>
-                  )}
 
-                  <div className="flex flex-wrap items-center gap-y-1 gap-x-4 text-xs text-gray-500">
-                    <span className="flex items-center gap-1">
-                      <Calendar size={13} /> {new Date(order.createdAt).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })}
-                    </span>
-                    <span>•</span>
-                    <span>{order.items?.length || 1} product lines</span>
-                    <span>•</span>
-                    <span className="font-bold text-gray-900">
-                      Total: ৳{Number(order.totalAmount).toLocaleString()}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-y-1 gap-x-4 text-xs text-gray-500">
+                      <span className="flex items-center gap-1">
+                        <Calendar size={13} /> {new Date(order.createdAt).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })}
+                      </span>
+                      <span>•</span>
+                      <span>{order.items?.length || 1} product lines</span>
+                      <span>•</span>
+                      <span className="font-bold text-gray-900">
+                        Total: ৳{Number(order.totalAmount).toLocaleString()}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3 shrink-0">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="gap-1.5 text-xs font-semibold"
+                      onClick={() => handleOpenDetails(order)}
+                    >
+                      View Details &amp; Timeline <ArrowRight size={14} />
+                    </Button>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    className="gap-1.5 text-xs font-semibold"
-                    onClick={() => handleOpenDetails(order.id)}
-                  >
-                    View Details & Timeline <ArrowRight size={14} />
-                  </Button>
-                </div>
+                {/* Unified 3-Step Visual Progress Tracker */}
+                <OrderProgressTracker order={order} compact />
               </div>
             ))}
 
@@ -293,7 +292,13 @@ export default function CustomerOrdersPage() {
                 </div>
               </div>
 
+              {/* Unified 3-Step Visual Progress Tracker */}
+              <OrderProgressTracker order={selectedOrder} />
+
               {/* Courier Shipment Progress & Tracking Link */}
+              {detailsLoading && !selectedOrder.shipments && (
+                <p className="text-[11px] text-gray-400 italic">Loading live courier tracking...</p>
+              )}
               <ShipmentTrackingCard order={selectedOrder} />
 
               {/* Status History Timeline */}
@@ -365,17 +370,38 @@ export default function CustomerOrdersPage() {
                 </div>
 
                 <div>
-                  <div className="font-bold text-gray-900 mb-1">Payment & Charges</div>
-                  <div className="space-y-1 text-gray-600">
-                    <div className="flex justify-between">
-                      <span>Payment Method:</span>
-                      <span className="font-semibold text-gray-900">{selectedOrder.paymentMethod}</span>
-                    </div>
-                    <div className="flex justify-between pt-1 border-t border-gray-200 font-bold text-sm text-gray-900">
-                      <span>Total Billed:</span>
-                      <span className="text-primary-600">৳{Number(selectedOrder.totalAmount).toLocaleString()}</span>
-                    </div>
-                  </div>
+                  <div className="font-bold text-gray-900 mb-1">Payment &amp; Charges</div>
+                  {(() => {
+                    const pricing = getOrderPriceBreakdown(selectedOrder);
+                    return (
+                      <div className="space-y-1 text-gray-600">
+                        <div className="flex justify-between">
+                          <span>Payment Method:</span>
+                          <span className="font-semibold text-gray-900">{String(selectedOrder.paymentMethod || '').replace(/_/g, ' ')}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>Product Subtotal:</span>
+                          <span className="font-semibold text-gray-900">৳{pricing.subtotal.toLocaleString()}</span>
+                        </div>
+                        {pricing.discount > 0 && (
+                          <div className="flex justify-between text-emerald-700">
+                            <span>Discount{pricing.couponCode ? ` (${pricing.couponCode})` : ''}:</span>
+                            <span className="font-semibold">-৳{pricing.discount.toLocaleString()}</span>
+                          </div>
+                        )}
+                        {pricing.deliveryCharge !== null && (
+                          <div className="flex justify-between">
+                            <span>Delivery Charge{pricing.deliveryZoneLabel ? ` (${pricing.deliveryZoneLabel})` : ''}:</span>
+                            <span className="font-semibold text-gray-900">৳{pricing.deliveryCharge.toLocaleString()}</span>
+                          </div>
+                        )}
+                        <div className="flex justify-between pt-1 border-t border-gray-200 font-bold text-sm text-gray-900">
+                          <span>Final Total:</span>
+                          <span className="text-primary-600">৳{pricing.totalAmount.toLocaleString()}</span>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
 

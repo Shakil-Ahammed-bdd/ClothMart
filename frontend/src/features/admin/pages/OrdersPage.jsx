@@ -11,6 +11,8 @@ import {
   Eye,
   User,
   Truck,
+  PhoneCall,
+  Package,
 } from 'lucide-react';
 import {
   getAdminOrders,
@@ -21,16 +23,19 @@ import {
 import Button from '../../../components/common/Button.jsx';
 import Badge from '../../../components/common/Badge.jsx';
 import Alert from '../../../components/common/Alert.jsx';
-import Loader from '../../../components/common/Loader.jsx';
+import { BrandTextLoader } from '../../../components/common/Loader.jsx';
 import Modal from '../../../components/common/Modal.jsx';
+import OrderProgressTracker from '../../../components/common/OrderProgressTracker.jsx';
 import CourierShipmentPanel from '../components/CourierShipmentPanel.jsx';
+import { getOrderStageMeta } from '../../../utils/orderWorkflow.js';
+import { getOrderPriceBreakdown } from '../../../utils/orderPricing.js';
 
-// Valid lifecycle transitions allowed by business rules
+// Unified 3-Step lifecycle transitions (legacy PROCESSING maps cleanly into Step 2)
 const ALLOWED_TRANSITIONS = {
   PENDING: ['CONFIRMED', 'CANCELLED'],
-  CONFIRMED: ['PROCESSING', 'CANCELLED'],
-  PROCESSING: ['SHIPPED', 'CANCELLED'],
-  SHIPPED: ['DELIVERED'],
+  CONFIRMED: ['SHIPPED', 'DELIVERED', 'CANCELLED'],
+  PROCESSING: ['SHIPPED', 'DELIVERED', 'CANCELLED'],
+  SHIPPED: ['DELIVERED', 'CANCELLED'],
   DELIVERED: [], // Terminal
   CANCELLED: [], // Terminal
 };
@@ -66,7 +71,13 @@ const DELIVERY_STATUS_LIST = [
 export default function OrdersPage() {
   const [orders, setOrders] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
-  const [awaitingDispatchCount, setAwaitingDispatchCount] = useState(0);
+  const [stageCounts, setStageCounts] = useState({
+    pendingConfirmationCount: 0,
+    confirmedShippedCount: 0,
+    deliveredCount: 0,
+    cancelledCount: 0,
+    awaitingDispatchCount: 0,
+  });
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [deliveryFilter, setDeliveryFilter] = useState('ALL');
@@ -113,7 +124,14 @@ export default function OrdersPage() {
         limit: 10,
       });
       setOrders(res.data.orders || []);
-      setAwaitingDispatchCount(res.data.summary?.awaitingDispatchCount || 0);
+      const sum = res.data.summary || {};
+      setStageCounts({
+        pendingConfirmationCount: sum.pendingConfirmationCount || 0,
+        confirmedShippedCount: sum.confirmedShippedCount || 0,
+        deliveredCount: sum.deliveredCount || 0,
+        cancelledCount: sum.cancelledCount || 0,
+        awaitingDispatchCount: sum.awaitingDispatchCount || 0,
+      });
       setPagination(res.data.pagination || { page: 1, totalPages: 1, total: 0 });
     } catch (err) {
       setFeedback({ type: 'error', message: err.response?.data?.message || 'Failed to load orders' });
@@ -188,6 +206,10 @@ export default function OrdersPage() {
 
   const handleConfirmCancel = async () => {
     if (!cancelTarget || cancelSubmitting) return;
+    if (!cancelReason.trim()) {
+      setFeedback({ type: 'error', message: 'Please provide a cancellation reason before cancelling this order.' });
+      return;
+    }
     setCancelSubmitting(true);
     try {
       await updateOrderStatus(cancelTarget.id, 'CANCELLED', cancelReason.trim());
@@ -246,23 +268,52 @@ export default function OrdersPage() {
   };
 
   const getStatusBadge = (status) => {
-    switch (status) {
-      case 'PENDING':
-        return <Badge variant="warning">Pending</Badge>;
-      case 'CONFIRMED':
-        return <Badge variant="info">Confirmed</Badge>;
-      case 'PROCESSING':
-        return <Badge variant="purple">Processing</Badge>;
-      case 'SHIPPED':
-        return <Badge variant="indigo">Shipped</Badge>;
-      case 'DELIVERED':
-        return <Badge variant="success">Delivered</Badge>;
-      case 'CANCELLED':
-        return <Badge variant="danger">Cancelled</Badge>;
-      default:
-        return <Badge variant="secondary">{status}</Badge>;
-    }
+    const meta = getOrderStageMeta(status);
+    return <Badge variant={meta.badgeVariant}>{meta.label}</Badge>;
   };
+
+  const statusCards = [
+    {
+      key: 'PENDING',
+      title: 'Pending Confirmation',
+      subtitle: 'Step 1 · Call to confirm',
+      count: stageCounts.pendingConfirmationCount,
+      icon: PhoneCall,
+      activeClass: 'border-amber-500 ring-2 ring-amber-200 bg-amber-50/40',
+      iconClass: 'bg-amber-100 text-amber-700',
+      textClass: 'text-amber-800',
+    },
+    {
+      key: 'STEP_2',
+      title: 'Confirmed / Packing & Shipped',
+      subtitle: 'Step 2 · Pack & courier',
+      count: stageCounts.confirmedShippedCount,
+      icon: Package,
+      activeClass: 'border-blue-500 ring-2 ring-blue-200 bg-blue-50/40',
+      iconClass: 'bg-blue-100 text-blue-700',
+      textClass: 'text-blue-800',
+    },
+    {
+      key: 'DELIVERED',
+      title: 'Delivered',
+      subtitle: 'Step 3 · Completed',
+      count: stageCounts.deliveredCount,
+      icon: CheckCircle2,
+      activeClass: 'border-emerald-500 ring-2 ring-emerald-200 bg-emerald-50/40',
+      iconClass: 'bg-emerald-100 text-emerald-700',
+      textClass: 'text-emerald-800',
+    },
+    {
+      key: 'CANCELLED',
+      title: 'Cancelled',
+      subtitle: 'Terminal · Stock restored',
+      count: stageCounts.cancelledCount,
+      icon: XCircle,
+      activeClass: 'border-red-500 ring-2 ring-red-200 bg-red-50/40',
+      iconClass: 'bg-red-100 text-red-700',
+      textClass: 'text-red-700',
+    },
+  ];
 
   return (
     <div className="space-y-6">
@@ -297,22 +348,57 @@ export default function OrdersPage() {
         />
       )}
 
+      {/* 4 Clickable Order Status Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {statusCards.map(({ key, title, subtitle, count, icon: Icon, activeClass, iconClass, textClass }) => {
+          const isActive = statusFilter === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => {
+                setAwaitingOnly(false);
+                setStatusFilter(isActive ? 'ALL' : key);
+              }}
+              className={`text-left bg-white rounded-2xl p-4 border shadow-sm transition hover:shadow-md flex items-center justify-between gap-3 ${
+                isActive ? activeClass : 'border-gray-100 hover:border-gray-200'
+              }`}
+            >
+              <div className="min-w-0">
+                <p className={`text-xs font-bold truncate ${textClass}`}>{title}</p>
+                <p className="text-2xl font-black text-gray-900 mt-1">{count}</p>
+                <p className="text-[11px] text-gray-400 mt-0.5 truncate">{subtitle}</p>
+              </div>
+              <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${iconClass}`}>
+                <Icon size={20} />
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
       {/* Navigation Filter Tabs */}
       <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm space-y-3">
         <div className="flex flex-col md:flex-row gap-4 items-stretch md:items-center justify-between">
           {/* Status Pills */}
           <div className="flex flex-wrap items-center gap-1.5">
-            {['ALL', 'PENDING', 'CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED'].map((st) => (
+            {[
+              { key: 'ALL', label: 'All Orders' },
+              { key: 'PENDING', label: 'Pending Confirmation' },
+              { key: 'STEP_2', label: 'Confirmed / Shipped' },
+              { key: 'DELIVERED', label: 'Delivered' },
+              { key: 'CANCELLED', label: 'Cancelled' },
+            ].map((st) => (
               <button
-                key={st}
-                onClick={() => setStatusFilter(st)}
+                key={st.key}
+                onClick={() => setStatusFilter(st.key)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                  statusFilter === st
+                  statusFilter === st.key
                     ? 'bg-purple-700 text-white shadow-sm'
                     : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                 }`}
               >
-                {st === 'ALL' ? 'All Statuses' : st}
+                {st.label}
               </button>
             ))}
             <button
@@ -323,7 +409,7 @@ export default function OrdersPage() {
                   : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
               }`}
             >
-              <Truck size={13} /> Awaiting Dispatch ({awaitingDispatchCount})
+              <Truck size={13} /> Awaiting Dispatch ({stageCounts.awaitingDispatchCount})
             </button>
           </div>
 
@@ -391,8 +477,8 @@ export default function OrdersPage() {
       {/* Orders Table */}
       <div className="card overflow-hidden">
         {loading ? (
-          <div className="py-20">
-            <Loader message="Loading orders..." />
+          <div className="py-16">
+            <BrandTextLoader compact message="Loading orders..." />
           </div>
         ) : orders.length === 0 ? (
           <div className="p-12 text-center text-gray-500">
@@ -543,33 +629,52 @@ export default function OrdersPage() {
               </div>
             </div>
 
+            {/* Unified 3-Step Progress Tracker */}
+            <OrderProgressTracker order={selectedOrder} compact />
+
             {/* Lifecycle Status Transition Actions */}
             <div className="p-4 bg-purple-50/50 border border-purple-100 rounded-xl space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-purple-900 uppercase tracking-wide">
-                  Advance Order Lifecycle Status
+                  Next Order Stage Action
                 </span>
                 <span className="text-[11px] text-gray-500">
-                  Strict lifecycle validation enforced
+                  3-step workflow enforced
                 </span>
               </div>
 
               {ALLOWED_TRANSITIONS[selectedOrder.status]?.length > 0 ? (
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    {ALLOWED_TRANSITIONS[selectedOrder.status].map((nextSt) => (
-                      <Button
-                        key={nextSt}
-                        variant={nextSt === 'CANCELLED' ? 'danger' : 'primary'}
-                        size="sm"
-                        disabled={transitionSubmitting}
-                        onClick={() => handleTransition(nextSt)}
-                        className="text-xs font-bold gap-1.5 py-1.5"
-                      >
-                        {nextSt === 'CANCELLED' ? <XCircle size={14} /> : <CheckCircle2 size={14} />}
-                        Transition to {nextSt}
-                      </Button>
-                    ))}
+                    {ALLOWED_TRANSITIONS[selectedOrder.status].map((nextSt) => {
+                      const label =
+                        nextSt === 'CONFIRMED'
+                          ? 'Confirm Order'
+                          : nextSt === 'SHIPPED'
+                          ? 'Mark as Shipped'
+                          : nextSt === 'DELIVERED'
+                          ? 'Mark as Delivered'
+                          : 'Cancel Order';
+                      return (
+                        <Button
+                          key={nextSt}
+                          variant={nextSt === 'CANCELLED' ? 'danger' : 'primary'}
+                          size="sm"
+                          disabled={transitionSubmitting}
+                          onClick={() => handleTransition(nextSt)}
+                          className="text-xs font-bold gap-1.5 py-1.5"
+                        >
+                          {nextSt === 'CANCELLED' ? (
+                            <XCircle size={14} />
+                          ) : nextSt === 'SHIPPED' ? (
+                            <Truck size={14} />
+                          ) : (
+                            <CheckCircle2 size={14} />
+                          )}
+                          {label}
+                        </Button>
+                      );
+                    })}
                   </div>
 
                   <div>
@@ -718,16 +823,46 @@ export default function OrdersPage() {
               </div>
 
               <div>
-                <div className="font-bold text-gray-900 mb-1">Payment & Logistics</div>
-                <div className="text-gray-600 space-y-0.5">
-                  <div>Payment Mode: <strong className="text-gray-900">{selectedOrder.paymentMethod}</strong></div>
-                  <div>Placed: {new Date(selectedOrder.createdAt).toLocaleString()}</div>
-                  {selectedOrder.notes && (
-                    <div className="mt-1 p-2 bg-white rounded border border-gray-200 text-gray-700">
-                      <strong>Customer Note:</strong> {selectedOrder.notes}
+                <div className="font-bold text-gray-900 mb-1">Payment &amp; Price Breakdown</div>
+                {(() => {
+                  const pricing = getOrderPriceBreakdown(selectedOrder);
+                  return (
+                    <div className="text-gray-600 space-y-1">
+                      <div className="flex justify-between">
+                        <span>Payment Mode:</span>
+                        <strong className="text-gray-900">{String(selectedOrder.paymentMethod || '').replace(/_/g, ' ')}</strong>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>Product Subtotal:</span>
+                        <strong className="text-gray-900">৳{pricing.subtotal.toLocaleString()}</strong>
+                      </div>
+                      {pricing.discount > 0 && (
+                        <div className="flex justify-between text-emerald-700">
+                          <span>Discount{pricing.couponCode ? ` (${pricing.couponCode})` : ''}:</span>
+                          <strong>-৳{pricing.discount.toLocaleString()}</strong>
+                        </div>
+                      )}
+                      {pricing.deliveryCharge !== null && (
+                        <div className="flex justify-between">
+                          <span>Delivery Charge{pricing.deliveryZoneLabel ? ` (${pricing.deliveryZoneLabel})` : ''}:</span>
+                          <strong className="text-gray-900">৳{pricing.deliveryCharge.toLocaleString()}</strong>
+                        </div>
+                      )}
+                      <div className="flex justify-between pt-1 border-t border-gray-200 font-bold text-gray-900">
+                        <span>Final Payable:</span>
+                        <span className="text-purple-700">৳{pricing.totalAmount.toLocaleString()}</span>
+                      </div>
+                      <div className="text-[11px] text-gray-400 pt-0.5">
+                        Placed: {new Date(selectedOrder.createdAt).toLocaleString()}
+                      </div>
+                      {selectedOrder.notes && (
+                        <div className="mt-1 p-2 bg-white rounded border border-gray-200 text-gray-700">
+                          <strong>Customer Note:</strong> {selectedOrder.notes}
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
+                  );
+                })()}
               </div>
             </div>
 
@@ -785,10 +920,11 @@ export default function OrdersPage() {
           </p>
           <div>
             <label className="block font-bold text-gray-700 mb-1">
-              Cancellation Reason (Optional)
+              Cancellation Reason <span className="text-red-500">*</span>
             </label>
             <textarea
               rows={2}
+              required
               value={cancelReason}
               onChange={(e) => setCancelReason(e.target.value)}
               placeholder="e.g. Customer requested cancellation or out of stock..."

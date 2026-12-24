@@ -26,6 +26,7 @@ import { useAuth } from '../../../context/AuthContext.jsx';
 import { placeOrder, validateCoupon } from '../../../services/orderService.js';
 import { getAddresses, getStorefrontConfig } from '../../../services/storefrontService.js';
 import { downloadOrderReceipt } from '../../../utils/orderReceipt.js';
+import { calculateDeliveryCharge } from '../../../utils/orderPricing.js';
 import Button from '../../../components/common/Button.jsx';
 import ClothMartLogo from '../../../components/common/ClothMartLogo.jsx';
 
@@ -262,20 +263,12 @@ export default function CheckoutPage() {
     (BD_LOCATIONS[formData.division] && BD_LOCATIONS[formData.division][formData.district]) ||
     BD_LOCATIONS.Dhaka.Dhaka;
 
-  const isInsideDhaka =
-    (formData.division || '').toLowerCase() === 'dhaka' &&
-    (formData.district || '').toLowerCase() === 'dhaka';
-  const retailBaseFee = isInsideDhaka
-    ? Number(storeCfg.deliveryChargeInsideDhaka || 60)
-    : Number(storeCfg.deliveryChargeOutsideDhaka || 120);
-  const deliveryFee =
-    cartItems.length === 0
-      ? 0
-      : isRetail
-      ? itemsTotal >= Number(storeCfg.freeShippingThreshold || 1500) && isInsideDhaka
-        ? 0
-        : retailBaseFee
-      : Number(storeCfg.wholesaleDeliveryFee || 150);
+  const { deliveryZoneLabel, deliveryCharge } = calculateDeliveryCharge({
+    division: formData.division,
+    district: formData.district,
+    city: formData.city,
+  });
+  const deliveryFee = cartItems.length === 0 ? 0 : deliveryCharge;
 
   const couponDiscount = Number(appliedCoupon?.discountAmount || 0);
   const discountedSubtotal = Math.max(0, itemsTotal - couponDiscount);
@@ -1183,10 +1176,10 @@ export default function CheckoutPage() {
                 )}
                 <div className="flex justify-between text-gray-600">
                   <span className="inline-flex items-center gap-1.5">
-                    <Truck size={14} className="text-gray-400" /> Delivery cost
+                    <Truck size={14} className="text-gray-400" /> Delivery Charge ({deliveryZoneLabel})
                   </span>
                   <span className="font-semibold text-gray-900">
-                    {deliveryFee === 0 ? '0 BDT' : `${deliveryFee.toLocaleString()} BDT`}
+                    ৳{deliveryFee.toLocaleString()}
                   </span>
                 </div>
                 <div className="pt-2.5 border-t border-gray-100 flex justify-between text-base font-bold text-gray-900">

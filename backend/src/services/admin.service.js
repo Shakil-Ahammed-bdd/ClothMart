@@ -931,7 +931,20 @@ export const getAdminOrders = async ({
 
   try {
     const where = {};
-    if (status && status !== 'ALL') where.status = status;
+    if (status && status !== 'ALL') {
+      const normalized = String(status).toUpperCase();
+      if (normalized === 'PENDING_CONFIRMATION' || normalized === 'PENDING') {
+        where.status = 'PENDING';
+      } else if (
+        normalized === 'STEP_2' ||
+        normalized === 'CONFIRMED_SHIPPED' ||
+        normalized === 'IN_PROGRESS'
+      ) {
+        where.status = { in: ['CONFIRMED', 'PROCESSING', 'SHIPPED'] };
+      } else {
+        where.status = normalized;
+      }
+    }
     if (deliveryStatus && deliveryStatus !== 'ALL') where.deliveryStatus = deliveryStatus;
     if (awaitingDispatch === 'true' || awaitingDispatch === true) {
       where.deliveryStatus = { in: ['PENDING', 'CONFIRMED', 'PROCESSING', 'READY_FOR_DISPATCH'] };
@@ -956,7 +969,15 @@ export const getAdminOrders = async ({
       ];
     }
 
-    const [orders, total, awaitingDispatchCount] = await Promise.all([
+    const [
+      orders,
+      total,
+      awaitingDispatchCount,
+      pendingConfirmationCount,
+      confirmedShippedCount,
+      deliveredCount,
+      cancelledCount,
+    ] = await Promise.all([
       prisma.order.findMany({
         where,
         skip,
@@ -973,6 +994,10 @@ export const getAdminOrders = async ({
           deliveryStatus: { in: ['PENDING', 'CONFIRMED', 'PROCESSING', 'READY_FOR_DISPATCH'] },
         },
       }),
+      prisma.order.count({ where: { status: 'PENDING' } }),
+      prisma.order.count({ where: { status: { in: ['CONFIRMED', 'PROCESSING', 'SHIPPED'] } } }),
+      prisma.order.count({ where: { status: 'DELIVERED' } }),
+      prisma.order.count({ where: { status: 'CANCELLED' } }),
     ]);
 
     return {
@@ -995,6 +1020,10 @@ export const getAdminOrders = async ({
       })),
       summary: {
         awaitingDispatchCount,
+        pendingConfirmationCount,
+        confirmedShippedCount,
+        deliveredCount,
+        cancelledCount,
       },
       pagination: {
         total,

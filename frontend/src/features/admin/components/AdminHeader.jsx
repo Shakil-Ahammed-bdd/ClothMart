@@ -18,7 +18,6 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext.jsx';
-import NotificationDropdown from '../../../components/common/NotificationDropdown.jsx';
 import api from '../../../services/api.js';
 
 const PATH_TITLES = {
@@ -38,7 +37,6 @@ const PATH_TITLES = {
   '/admin/support-chat': 'Live Support Chat Inbox',
   '/admin/admins': 'Admin Team & Roles',
   '/admin/analytics': 'Analytics & CSV Reports',
-  '/admin/notifications': 'Notification Center',
   '/admin/audit-logs': 'Admin Audit Logs',
   '/admin/settings': 'Store Configuration',
 };
@@ -215,7 +213,7 @@ export default function AdminHeader({ onOpenSidebar }) {
         )}
       </div>
 
-      {/* Right: Storefront Preview, Notifications & Profile Dropdown */}
+      {/* Right: Storefront Preview & Profile Dropdown */}
       <div className="flex items-center gap-2 sm:gap-3 shrink-0">
         <Link
           to="/shop/retail"
@@ -224,8 +222,6 @@ export default function AdminHeader({ onOpenSidebar }) {
           <span>Storefront</span>
           <ExternalLink size={12} />
         </Link>
-
-        <NotificationDropdown />
 
         <div className="relative pl-2 border-l border-gray-200" ref={profileRef}>
           <button

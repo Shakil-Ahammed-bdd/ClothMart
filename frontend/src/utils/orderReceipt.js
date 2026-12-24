@@ -101,11 +101,20 @@ export async function downloadOrderReceipt({ order, snapshot = null }) {
       : [];
 
   const subtotal =
-    snapshot?.subtotal !== undefined
+    addr.itemsSubtotal !== undefined
+      ? Number(addr.itemsSubtotal)
+      : snapshot?.subtotal !== undefined
       ? Number(snapshot.subtotal)
       : rawItems.reduce((sum, i) => sum + i.lineTotal, 0);
-  const discount = Number(order.discountAmount ?? snapshot?.discount ?? 0);
-  const deliveryFee = Number(order.deliveryFee ?? snapshot?.deliveryFee ?? 0);
+  const discount = Number(order.discountAmount ?? addr.discountAmount ?? snapshot?.discount ?? 0);
+  const deliveryFee = Number(order.deliveryCharge ?? addr.deliveryCharge ?? snapshot?.deliveryFee ?? 0);
+  const deliveryZoneLabel =
+    addr.deliveryZoneLabel ||
+    (addr.deliveryZone === 'INSIDE_DHAKA'
+      ? 'Inside Dhaka'
+      : addr.deliveryZone === 'OUTSIDE_DHAKA'
+      ? 'Outside Dhaka'
+      : '');
   const totalAmount = Number(order.totalAmount ?? Math.max(0, subtotal - discount) + deliveryFee);
 
   // ── Header with Brand Logo & Order Meta ──
@@ -265,7 +274,7 @@ export async function downloadOrderReceipt({ order, snapshot = null }) {
   }
 
   doc.setTextColor(75, 85, 99);
-  doc.text('Delivery Charge', labelX, totalsY);
+  doc.text(deliveryZoneLabel ? `Delivery Charge (${deliveryZoneLabel})` : 'Delivery Charge', labelX, totalsY);
   doc.text(deliveryFee === 0 ? 'Free (BDT 0)' : formatCurrency(deliveryFee), valueX, totalsY, { align: 'right' });
   totalsY += 4;
 

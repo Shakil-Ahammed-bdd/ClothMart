@@ -67,7 +67,6 @@ const WholesaleCustomersPage = lazy(() => import('../features/admin/pages/Wholes
 const OrdersPage = lazy(() => import('../features/admin/pages/OrdersPage.jsx'));
 const AdminManagementPage = lazy(() => import('../features/admin/pages/AdminManagementPage.jsx'));
 const AnalyticsPage = lazy(() => import('../features/admin/pages/AnalyticsPage.jsx'));
-const AdminNotificationsPage = lazy(() => import('../features/admin/pages/AdminNotificationsPage.jsx'));
 const AdminSettingsPage = lazy(() => import('../features/admin/pages/AdminSettingsPage.jsx'));
 const AdminEngagementPage = lazy(() => import('../features/admin/pages/AdminEngagementPage.jsx'));
 const AdminSupportChatPage = lazy(() => import('../features/admin/pages/AdminSupportChatPage.jsx'));
@@ -329,7 +328,6 @@ export default function AppRoutes() {
           <Route path="banners" element={<AdminBannersPage />} />
           <Route path="admins" element={<AdminManagementPage />} />
           <Route path="analytics" element={<AnalyticsPage />} />
-          <Route path="notifications" element={<AdminNotificationsPage />} />
           <Route path="engagement" element={<AdminEngagementPage />} />
           <Route path="support-chat" element={<AdminSupportChatPage />} />
           <Route path="audit-logs" element={<AdminAuditLogsPage />} />
