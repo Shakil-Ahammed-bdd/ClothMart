@@ -721,9 +721,12 @@ export default function AdminSupportChatPage() {
 
           <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-gray-50">
             {loadingList ? (
-              <div className="py-16 flex flex-col items-center justify-center text-gray-400 gap-2">
-                <Loader2 size={20} className="animate-spin text-rose-500" />
-                <span className="text-xs">Loading conversations...</span>
+              <div className="py-16 flex flex-col items-center justify-center gap-1.5" role="status" aria-label="Loading conversations">
+                <span className="text-lg font-black tracking-tight animate-pulse select-none">
+                  <span className="text-[#EA6A1A]">Cloth</span>
+                  <span className="text-[#1E4F91]">Mart</span>
+                </span>
+                <span className="text-xs text-gray-400">Loading conversations...</span>
               </div>
             ) : conversations.length === 0 ? (
               <div className="py-16 px-6 text-center text-gray-400 space-y-1">
@@ -961,9 +964,12 @@ export default function AdminSupportChatPage() {
                 )}
 
                 {loadingMessages ? (
-                  <div className="h-full flex items-center justify-center text-gray-400 gap-2">
-                    <Loader2 size={20} className="animate-spin text-rose-500" />
-                    <span className="text-xs">Loading message history...</span>
+                  <div className="h-full flex flex-col items-center justify-center gap-1.5" role="status" aria-label="Loading message history">
+                    <span className="text-lg font-black tracking-tight animate-pulse select-none">
+                      <span className="text-[#EA6A1A]">Cloth</span>
+                      <span className="text-[#1E4F91]">Mart</span>
+                    </span>
+                    <span className="text-xs text-gray-400">Loading message history...</span>
                   </div>
                 ) : messages.length === 0 ? (
                   <div className="h-full flex items-center justify-center text-xs text-gray-400">

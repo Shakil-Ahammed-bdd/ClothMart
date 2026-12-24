@@ -2,7 +2,7 @@
 // Minimalist YUSHA-inspired retail product card matching the reference listing design.
 // Clicking the card/image/title navigates to /shop/retail/:slug; includes quick-add bag & wishlist.
 
-import { useState, memo } from 'react';
+import { useState, useRef, memo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ShoppingBag, Heart, Check } from 'lucide-react';
 import { formatPrice } from '../../../utils/formatters.js';
@@ -16,7 +16,7 @@ import { useWishlist } from '../../../context/WishlistContext.jsx';
 
 function RetailProductCard({ product }) {
   const navigate = useNavigate();
-  const { addItem } = useCart();
+  const { retailItems, addItem, removeItem } = useCart();
   const { isWishlisted, toggleWishlist } = useWishlist();
   const wishlisted = isWishlisted(product.id);
 
@@ -27,19 +27,39 @@ function RetailProductCard({ product }) {
   const defaultVariant = variants.find((v) => Number(v.stock) > 0) || variants[0];
   const isOutOfStock = !defaultVariant || Number(defaultVariant.stock) <= 0;
 
-  const [addedNotice, setAddedNotice] = useState(false);
+  const inCartItem =
+    retailItems.find((i) => defaultVariant && Number(i.variantId) === Number(defaultVariant.id)) ||
+    retailItems.find((i) => Number(i.productId) === Number(product.id)) ||
+    null;
+  const isInCart = Boolean(inCartItem);
+
+  const togglingRef = useRef(false);
   const [cartError, setCartError] = useState('');
 
-  const handleQuickAdd = async (e) => {
+  const handleToggleCart = async (e) => {
     e.preventDefault();
     e.stopPropagation();
+    if (togglingRef.current) return;
     setCartError('');
+
+    // Toggle OFF: remove immediately if already in cart
+    if (isInCart && inCartItem) {
+      togglingRef.current = true;
+      try {
+        await removeItem(inCartItem.variantId);
+      } finally {
+        togglingRef.current = false;
+      }
+      return;
+    }
 
     if (isOutOfStock || !defaultVariant) {
       navigate(`/shop/retail/${product.slug}`);
       return;
     }
 
+    // Toggle ON: optimistic add updates state instantaneously
+    togglingRef.current = true;
     try {
       await addItem({
         productId: product.id,
@@ -53,11 +73,11 @@ function RetailProductCard({ product }) {
         stock: defaultVariant.stock,
         imageUrl: productImageUrl,
       });
-      setAddedNotice(true);
-      setTimeout(() => setAddedNotice(false), 1800);
     } catch (err) {
       setCartError(err.response?.data?.message || err.message || 'Could not add to cart');
-      setTimeout(() => setCartError(''), 2500);
+      setTimeout(() => setCartError(''), 2800);
+    } finally {
+      togglingRef.current = false;
     }
   };
 
@@ -97,19 +117,32 @@ function RetailProductCard({ product }) {
           <Heart size={16} className={wishlisted ? 'fill-primary-600' : ''} />
         </button>
 
-        {/* Bottom-left Quick Add Shopping Bag */}
+        {/* Bottom-left Toggle Add/Remove Cart Button */}
         <button
           type="button"
-          onClick={handleQuickAdd}
-          title={isOutOfStock ? 'View product details' : 'Quick add to cart'}
-          aria-label={isOutOfStock ? 'View product details' : 'Quick add to cart'}
-          className={`absolute bottom-2.5 left-2.5 z-10 flex h-8 w-8 items-center justify-center rounded-full shadow-sm transition hover:scale-105 ${
-            addedNotice
-              ? 'bg-emerald-600 text-white'
+          onClick={handleToggleCart}
+          title={
+            isInCart
+              ? 'Remove from cart'
+              : isOutOfStock
+              ? 'View product details'
+              : 'Add to cart'
+          }
+          aria-label={
+            isInCart
+              ? `Remove ${product.name} from cart`
+              : isOutOfStock
+              ? `View ${product.name} details`
+              : `Add ${product.name} to cart`
+          }
+          aria-pressed={isInCart}
+          className={`absolute bottom-2.5 left-2.5 z-10 flex h-8 w-8 items-center justify-center rounded-full shadow-sm transition-all duration-150 hover:scale-105 active:scale-95 ${
+            isInCart
+              ? 'bg-emerald-600 text-white hover:bg-emerald-700'
               : 'bg-white/95 text-primary-600 hover:bg-primary-600 hover:text-white'
           }`}
         >
-          {addedNotice ? <Check size={15} /> : <ShoppingBag size={15} />}
+          {isInCart ? <Check size={15} /> : <ShoppingBag size={15} />}
         </button>
 
         {/* Subtle bottom-right status pill only when Out of Stock or on Sale */}

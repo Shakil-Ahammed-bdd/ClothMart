@@ -19,17 +19,31 @@ import Button from '../../../components/common/Button.jsx';
 import { formatPrice } from '../../../utils/formatters.js';
 import { useCart } from '../../../context/CartContext.jsx';
 
+// Module-level stale-while-revalidate cache for instant Logo → Homepage return
+const RETAIL_CACHE_TTL_MS = 60 * 1000;
+let retailHomeCache = {
+  ts: 0,
+  categories: null,
+  storeCfg: null,
+  showcaseProducts: null,
+  defaultProducts: null,
+  defaultTotalPages: 1,
+  defaultTotalProducts: 0,
+};
+
 export default function RetailShopPage() {
   const { addRetailItems, retailItems } = useCart();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  // Data states
-  const [products, setProducts] = useState([]);
-  const [showcaseProducts, setShowcaseProducts] = useState([]);
-  const [categories, setCategories] = useState([]);
-  const [storeCfg, setStoreCfg] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const hasWarmCache = Boolean(retailHomeCache.showcaseProducts && retailHomeCache.categories);
+
+  // Data states (hydrate immediately from cache when returning to Homepage)
+  const [products, setProducts] = useState(() => retailHomeCache.defaultProducts || []);
+  const [showcaseProducts, setShowcaseProducts] = useState(() => retailHomeCache.showcaseProducts || []);
+  const [categories, setCategories] = useState(() => retailHomeCache.categories || []);
+  const [storeCfg, setStoreCfg] = useState(() => retailHomeCache.storeCfg || null);
+  const [loading, setLoading] = useState(() => !retailHomeCache.defaultProducts);
   const [error, setError] = useState('');
 
   // Filter & Search states
@@ -43,8 +57,8 @@ export default function RetailShopPage() {
   const [onlyNewArrival, setOnlyNewArrival] = useState(false);
   const [onlyOnSale, setOnlyOnSale] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [totalProducts, setTotalProducts] = useState(0);
+  const [totalPages, setTotalPages] = useState(() => retailHomeCache.defaultTotalPages || 1);
+  const [totalProducts, setTotalProducts] = useState(() => retailHomeCache.defaultTotalProducts || 0);
 
   // Mobile filter drawer state
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
@@ -57,8 +71,11 @@ export default function RetailShopPage() {
   const [modalQty, setModalQty] = useState(1);
   const [modalAddedNotice, setModalAddedNotice] = useState(false);
 
-  // 1. Fetch Categories, Storefront Config & Showcase Products once
+  // 1. Fetch Categories, Storefront Config & Showcase Products (skip if cache is fresh)
   useEffect(() => {
+    const isFresh = hasWarmCache && Date.now() - retailHomeCache.ts < RETAIL_CACHE_TTL_MS;
+    if (isFresh) return;
+
     async function loadInitial() {
       try {
         const [catRes, cfgRes, showRes] = await Promise.allSettled([
@@ -66,15 +83,27 @@ export default function RetailShopPage() {
           getStorefrontConfig(),
           retailService.getRetailProducts({ limit: 50, sortBy: 'newest' }),
         ]);
-        if (catRes.status === 'fulfilled') setCategories(catRes.value.data || []);
-        if (cfgRes.status === 'fulfilled') setStoreCfg(cfgRes.value.data || null);
-        if (showRes.status === 'fulfilled') setShowcaseProducts(showRes.value.data?.products || []);
+        const nextCats = catRes.status === 'fulfilled' ? catRes.value.data || [] : retailHomeCache.categories || [];
+        const nextCfg = cfgRes.status === 'fulfilled' ? cfgRes.value.data || null : retailHomeCache.storeCfg || null;
+        const nextShowcase = showRes.status === 'fulfilled' ? showRes.value.data?.products || [] : retailHomeCache.showcaseProducts || [];
+
+        if (catRes.status === 'fulfilled') setCategories(nextCats);
+        if (cfgRes.status === 'fulfilled') setStoreCfg(nextCfg);
+        if (showRes.status === 'fulfilled') setShowcaseProducts(nextShowcase);
+
+        retailHomeCache = {
+          ...retailHomeCache,
+          ts: Date.now(),
+          categories: nextCats,
+          storeCfg: nextCfg,
+          showcaseProducts: nextShowcase,
+        };
       } catch (err) {
         console.error('Failed to load initial storefront data', err);
       }
     }
     loadInitial();
-  }, []);
+  }, [hasWarmCache]);
 
   // Sync URL query parameters (?category=<slug>, ?search=, ?newArrival=true, ?onSale=true)
   useEffect(() => {
@@ -101,10 +130,34 @@ export default function RetailShopPage() {
     }
   }, [searchParams, categories]);
 
-  // 2. Fetch Products whenever filter/sort/page changes
-  const fetchProducts = useCallback(async () => {
+  // 2. Fetch Products whenever filter/sort/page changes (stale-while-revalidate on default view)
+  const fetchProducts = useCallback(async ({ force = false } = {}) => {
+    const isDefaultQuery =
+      !search &&
+      !selectedCategory &&
+      !selectedSize &&
+      !selectedColor &&
+      !minPrice &&
+      !maxPrice &&
+      !onlyNewArrival &&
+      !onlyOnSale &&
+      sortBy === 'newest' &&
+      currentPage === 1;
+
+    if (
+      !force &&
+      isDefaultQuery &&
+      retailHomeCache.defaultProducts &&
+      Date.now() - retailHomeCache.ts < RETAIL_CACHE_TTL_MS
+    ) {
+      return;
+    }
+
     try {
-      setLoading(true);
+      // Do not hide cached products with a full loading state on background refresh
+      if (!isDefaultQuery || !retailHomeCache.defaultProducts) {
+        setLoading(true);
+      }
       setError('');
       const params = {
         search: search || undefined,
@@ -122,9 +175,23 @@ export default function RetailShopPage() {
 
       const res = await retailService.getRetailProducts(params);
       const data = res.data;
-      setProducts(data.products || []);
-      setTotalPages(data.pagination?.totalPages || 1);
-      setTotalProducts(data.pagination?.total || 0);
+      const list = data.products || [];
+      const tPages = data.pagination?.totalPages || 1;
+      const tTotal = data.pagination?.total || 0;
+
+      setProducts(list);
+      setTotalPages(tPages);
+      setTotalProducts(tTotal);
+
+      if (isDefaultQuery) {
+        retailHomeCache = {
+          ...retailHomeCache,
+          ts: Date.now(),
+          defaultProducts: list,
+          defaultTotalPages: tPages,
+          defaultTotalProducts: tTotal,
+        };
+      }
     } catch (err) {
       const msg =
         err.response?.data?.message ||
@@ -132,7 +199,7 @@ export default function RetailShopPage() {
           ? 'Unable to connect to the ClothMart API server. Please check that the backend is running.'
           : 'Unable to load retail clothing catalogue. Please try again.');
       setError(msg);
-      setProducts([]);
+      if (!retailHomeCache.defaultProducts) setProducts([]);
     } finally {
       setLoading(false);
     }
@@ -140,7 +207,7 @@ export default function RetailShopPage() {
 
   useEffect(() => {
     fetchProducts();
-    const onStockUpdated = () => fetchProducts();
+    const onStockUpdated = () => fetchProducts({ force: true });
     window.addEventListener('clothmart:stock-updated', onStockUpdated);
     return () => window.removeEventListener('clothmart:stock-updated', onStockUpdated);
   }, [fetchProducts]);

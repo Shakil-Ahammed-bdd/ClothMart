@@ -33,13 +33,38 @@ import { formatPrice } from '../../../utils/formatters.js';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import { useCart } from '../../../context/CartContext.jsx';
 
+// Module-level stale-while-revalidate cache for Wholesale Homepage (cleared on logout/login)
+const WHOLESALE_CACHE_TTL_MS = 60 * 1000;
+let wholesaleHomeCache = {
+  ts: 0,
+  userId: null,
+  categories: null,
+  banners: null,
+  showcaseProducts: null,
+};
+
+function clearWholesaleHomeCache() {
+  wholesaleHomeCache = { ts: 0, userId: null, categories: null, banners: null, showcaseProducts: null };
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('clothmart:user-logged-out', clearWholesaleHomeCache);
+  window.addEventListener('clothmart:user-logged-in', clearWholesaleHomeCache);
+}
+
 export default function WholesaleShopPage() {
   const { user, isAuthenticated, isWholesale, isAdmin, refreshUser } = useAuth();
   const { addWholesaleItem, addWholesaleItems, wholesaleItems, wholesaleTotalItems, wholesaleTotalAmount } = useCart();
 
+  // Determine authorized wholesale access early for cache hydration
+  const isAuthorized = isWholesale || isAdmin;
+  const cacheMatchesUser = isAuthorized && wholesaleHomeCache.userId === (user?.id ?? null);
+
   // Access status state
-  const [appStatus, setAppStatus] = useState(null);
-  const [checkingStatus, setCheckingStatus] = useState(true);
+  const [appStatus, setAppStatus] = useState(() =>
+    isAuthorized ? { status: 'APPROVED', canAccessWholesale: true } : null
+  );
+  const [checkingStatus, setCheckingStatus] = useState(() => !isAuthorized);
 
   // Application modal state
   const [applyModalOpen, setApplyModalOpen] = useState(false);
@@ -58,12 +83,18 @@ export default function WholesaleShopPage() {
   const [appError, setAppError] = useState('');
   const [appSuccess, setAppSuccess] = useState('');
 
-  // Product catalogue states
+  // Product catalogue states (hydrate immediately from cache when returning to Wholesale Home)
   const navigate = useNavigate();
   const [products, setProducts] = useState([]);
-  const [showcaseProducts, setShowcaseProducts] = useState([]);
-  const [categories, setCategories] = useState([]);
-  const [wholesaleBanners, setWholesaleBanners] = useState([]);
+  const [showcaseProducts, setShowcaseProducts] = useState(() =>
+    cacheMatchesUser && wholesaleHomeCache.showcaseProducts ? wholesaleHomeCache.showcaseProducts : []
+  );
+  const [categories, setCategories] = useState(() =>
+    cacheMatchesUser && wholesaleHomeCache.categories ? wholesaleHomeCache.categories : []
+  );
+  const [wholesaleBanners, setWholesaleBanners] = useState(() =>
+    cacheMatchesUser && wholesaleHomeCache.banners ? wholesaleHomeCache.banners : []
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -90,9 +121,6 @@ export default function WholesaleShopPage() {
   const [modalQty, setModalQty] = useState(1);
   const [modalAddedNotice, setModalAddedNotice] = useState(false);
   const [modalCartError, setModalCartError] = useState('');
-
-  // Determine authorized wholesale access
-  const isAuthorized = isWholesale || isAdmin;
 
   // 1. Check Wholesale Application Status if logged in as regular customer
   useEffect(() => {
@@ -126,7 +154,7 @@ export default function WholesaleShopPage() {
     checkStatus();
   }, [isAuthenticated, isAuthorized, refreshUser]);
 
-  // 2. Load Wholesale Categories, Banners & Showcase Collections (Only if authorized)
+  // 2. Load Wholesale Categories, Banners & Showcase Collections (skip refetch when cache is fresh)
   useEffect(() => {
     if (!isAuthorized) {
       setCategories([]);
@@ -134,21 +162,35 @@ export default function WholesaleShopPage() {
       setShowcaseProducts([]);
       return;
     }
-    wholesaleService
-      .getWholesaleCategories()
-      .then((res) => setCategories(res.data || []))
-      .catch(() => setCategories([]));
 
-    wholesaleService
-      .getWholesaleBanners()
-      .then((res) => setWholesaleBanners(res.data || []))
-      .catch(() => setWholesaleBanners([]));
+    const isFresh =
+      wholesaleHomeCache.userId === (user?.id ?? null) &&
+      wholesaleHomeCache.showcaseProducts &&
+      Date.now() - wholesaleHomeCache.ts < WHOLESALE_CACHE_TTL_MS;
+    if (isFresh) return;
 
-    wholesaleService
-      .getWholesaleProducts({ limit: 40, sortBy: 'newest' })
-      .then((res) => setShowcaseProducts(res.data?.products || []))
-      .catch(() => setShowcaseProducts([]));
-  }, [isAuthorized]);
+    Promise.allSettled([
+      wholesaleService.getWholesaleCategories(),
+      wholesaleService.getWholesaleBanners(),
+      wholesaleService.getWholesaleProducts({ limit: 40, sortBy: 'newest' }),
+    ]).then(([catRes, banRes, prodRes]) => {
+      const nextCats = catRes.status === 'fulfilled' ? catRes.value.data || [] : [];
+      const nextBans = banRes.status === 'fulfilled' ? banRes.value.data || [] : [];
+      const nextProds = prodRes.status === 'fulfilled' ? prodRes.value.data?.products || [] : [];
+
+      setCategories(nextCats);
+      setWholesaleBanners(nextBans);
+      setShowcaseProducts(nextProds);
+
+      wholesaleHomeCache = {
+        ts: Date.now(),
+        userId: user?.id ?? null,
+        categories: nextCats,
+        banners: nextBans,
+        showcaseProducts: nextProds,
+      };
+    });
+  }, [isAuthorized, user?.id]);
 
   const hasActiveFilter = Boolean(
     search || selectedCategory || selectedSize || selectedColor || minPrice || maxPrice

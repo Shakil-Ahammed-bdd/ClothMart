@@ -49,9 +49,9 @@ export default function MobileBottomNav({
   return (
     <nav
       aria-label="Mobile bottom navigation"
-      className="lg:hidden fixed bottom-0 inset-x-0 z-40 pointer-events-none px-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+      className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-gray-900/95 backdrop-blur-md text-white shadow-2xl pb-[env(safe-area-inset-bottom)]"
     >
-      <div className="pointer-events-auto relative mx-auto max-w-md bg-gray-900/95 backdrop-blur-md text-white rounded-full shadow-2xl border border-white/10 h-[60px] flex items-center px-2">
+      <div className="relative w-full h-[60px] flex items-center px-1">
         {/* 1. HOME */}
         <button
           type="button"

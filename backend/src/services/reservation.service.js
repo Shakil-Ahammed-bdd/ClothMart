@@ -59,12 +59,14 @@ export const releaseExpiredReservations = async (tx = prisma) => {
  */
 export const getActiveReservedByVariantIds = async (
   variantIds = [],
-  { excludeUserId = null, excludeSessionKey = null, tx = prisma } = {}
+  { excludeUserId = null, excludeSessionKey = null, tx = prisma, skipExpire = false } = {}
 ) => {
   const cleanIds = [...new Set(variantIds.map((id) => parseInt(id, 10)).filter((id) => !Number.isNaN(id)))];
   if (cleanIds.length === 0) return new Map();
 
-  await releaseExpiredReservations(tx);
+  if (!skipExpire) {
+    await releaseExpiredReservations(tx);
+  }
 
   const where = {
     variantId: { in: cleanIds },
@@ -146,10 +148,27 @@ export const reserveItems = async ({
       FOR UPDATE
     `;
 
-    const variants = await tx.productVariant.findMany({
-      where: { id: { in: variantIds } },
-      include: { product: true },
-    });
+    const ownerWhere = buildOwnerWhere(owner);
+    const [variants, ownActive, otherReservedMap] = await Promise.all([
+      tx.productVariant.findMany({
+        where: { id: { in: variantIds } },
+        include: { product: true },
+      }),
+      tx.stockReservation.findMany({
+        where: {
+          ...ownerWhere,
+          variantId: { in: variantIds },
+          status: 'ACTIVE',
+          expiresAt: { gt: now },
+        },
+      }),
+      getActiveReservedByVariantIds(variantIds, {
+        excludeUserId: owner.userId,
+        excludeSessionKey: owner.sessionKey,
+        tx,
+        skipExpire: true,
+      }),
+    ]);
 
     if (variants.length !== variantIds.length) {
       const err = new Error('One or more selected product variants do not exist.');
@@ -157,25 +176,10 @@ export const reserveItems = async ({
       throw err;
     }
 
-    const ownerWhere = buildOwnerWhere(owner);
-    const ownActive = await tx.stockReservation.findMany({
-      where: {
-        ...ownerWhere,
-        variantId: { in: variantIds },
-        status: 'ACTIVE',
-        expiresAt: { gt: now },
-      },
-    });
     const ownMap = new Map();
     for (const r of ownActive) {
       ownMap.set(r.variantId, (ownMap.get(r.variantId) || 0) + r.quantity);
     }
-
-    const otherReservedMap = await getActiveReservedByVariantIds(variantIds, {
-      excludeUserId: owner.userId,
-      excludeSessionKey: owner.sessionKey,
-      tx,
-    });
 
     const results = [];
     const availability = {};
@@ -331,12 +335,15 @@ export const mergeGuestReservations = async ({ userId, sessionKey }) => {
       FOR UPDATE
     `;
 
-    const variants = await tx.productVariant.findMany({ where: { id: { in: variantIds } } });
-    const otherReservedMap = await getActiveReservedByVariantIds(variantIds, {
-      excludeUserId: userId,
-      excludeSessionKey: sessionKey,
-      tx,
-    });
+    const [variants, otherReservedMap] = await Promise.all([
+      tx.productVariant.findMany({ where: { id: { in: variantIds } } }),
+      getActiveReservedByVariantIds(variantIds, {
+        excludeUserId: userId,
+        excludeSessionKey: sessionKey,
+        tx,
+        skipExpire: true,
+      }),
+    ]);
 
     let mergedCount = 0;
     for (const gRow of guestRows) {

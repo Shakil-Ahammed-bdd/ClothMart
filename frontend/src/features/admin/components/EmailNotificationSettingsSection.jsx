@@ -193,9 +193,12 @@ export default function EmailNotificationSettingsSection({ onFeedback }) {
       {/* Section B: Admin-Controlled Transactional Emails */}
       <div className="space-y-5 pt-2 border-t border-gray-100">
         {loading ? (
-          <div className="py-8 flex items-center justify-center gap-2 text-gray-400 text-xs">
-            <Loader2 size={18} className="animate-spin text-rose-500" />
-            <span>Loading saved notification preferences...</span>
+          <div className="py-8 flex flex-col items-center justify-center gap-1.5" role="status" aria-label="Loading saved notification preferences">
+            <span className="text-lg font-black tracking-tight animate-pulse select-none">
+              <span className="text-[#EA6A1A]">Cloth</span>
+              <span className="text-[#1E4F91]">Mart</span>
+            </span>
+            <span className="text-gray-400 text-xs">Loading saved notification preferences...</span>
           </div>
         ) : loadError ? (
           <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium">

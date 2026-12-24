@@ -25,7 +25,7 @@ import { getDashboardStats } from "../services/adminService.js";
 import StatCard from "../components/StatCard.jsx";
 import Button from "../../../components/common/Button.jsx";
 import Badge from "../../../components/common/Badge.jsx";
-import Loader from "../../../components/common/Loader.jsx";
+import { BrandTextLoader } from "../../../components/common/Loader.jsx";
 import Modal from "../../../components/common/Modal.jsx";
 import { formatPrice } from "../../../utils/formatters.js";
 import { PRODUCT_IMAGE_PLACEHOLDER } from "../../../utils/productImage.js";
@@ -162,7 +162,7 @@ export default function DashboardOverview() {
   if (loading) {
     return (
       <div className="py-24">
-        <Loader size="lg" message="Aggregating platform sales and metrics..." />
+        <BrandTextLoader message="Aggregating platform sales and metrics..." />
       </div>
     );
   }

@@ -16,29 +16,106 @@ import {
   Tag,
   X,
   Banknote,
+  Copy,
+  Check,
+  Download,
+  PhoneCall,
 } from 'lucide-react';
 import { useCart } from '../../../context/CartContext.jsx';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import { placeOrder, validateCoupon } from '../../../services/orderService.js';
 import { getAddresses, getStorefrontConfig } from '../../../services/storefrontService.js';
+import { downloadOrderReceipt } from '../../../utils/orderReceipt.js';
 import Button from '../../../components/common/Button.jsx';
 import ClothMartLogo from '../../../components/common/ClothMartLogo.jsx';
 
 const BUY_NOW_STORAGE_KEY = 'clothmart_buy_now';
-const BD_DISTRICTS = [
-  'Dhaka',
-  'Gazipur',
-  'Narayanganj',
-  'Chattogram',
-  'Sylhet',
-  'Rajshahi',
-  'Khulna',
-  'Barishal',
-  'Rangpur',
-  'Mymensingh',
-  'Cumilla',
-  'Bogura',
-];
+
+// Bangladesh Division -> District -> Area lookup for cascading Delivery Address selects
+const BD_LOCATIONS = {
+  Dhaka: {
+    Dhaka: ['Dhaka South', 'Dhaka North', 'Uttara', 'Mirpur', 'Dhanmondi', 'Gulshan', 'Banani', 'Mohammadpur', 'Badda', 'Kawla', 'Savar', 'Keraniganj', 'Dhamrai', 'Nawabganj', 'Dohar'],
+    Gazipur: ['Gazipur Sadar', 'Tongi', 'Kaliakair', 'Kaliganj', 'Kapasia', 'Sreepur'],
+    Narayanganj: ['Narayanganj Sadar', 'Fatullah', 'Siddhirganj', 'Bandar', 'Rupganj', 'Sonargaon', 'Araihazar'],
+    Tangail: ['Tangail Sadar', 'Mirzapur', 'Kalihati', 'Ghatail', 'Sakhipur', 'Madhupur'],
+    Narsingdi: ['Narsingdi Sadar', 'Palash', 'Shibpur', 'Raipura', 'Belabo', 'Monohardi'],
+    Manikganj: ['Manikganj Sadar', 'Saturia', 'Singair', 'Shibaloy', 'Ghior'],
+    Munshiganj: ['Munshiganj Sadar', 'Sreenagar', 'Lohajang', 'Sirajdikhan', 'Gazaria'],
+    Faridpur: ['Faridpur Sadar', 'Boalmari', 'Bhanga', 'Madhukhali', 'Nagarkanda'],
+    Kishoreganj: ['Kishoreganj Sadar', 'Bhairab', 'Bajitpur', 'Katiadi', 'Karimganj'],
+    Gopalganj: ['Gopalganj Sadar', 'Kotalipara', 'Tungipara', 'Kashiani', 'Muksudpur'],
+    Madaripur: ['Madaripur Sadar', 'Kalkini', 'Rajoir', 'Shibchar'],
+    Rajbari: ['Rajbari Sadar', 'Goalanda', 'Pangsha', 'Baliakandi'],
+    Shariatpur: ['Shariatpur Sadar', 'Zajira', 'Naria', 'Bhedarganj', 'Gosairhat'],
+  },
+  Chattogram: {
+    Chattogram: ['Chattogram Sadar', 'Agrabad', 'Panchlaish', 'Nasirabad', 'Halishahar', 'Patenga', 'Kotwali', 'Sitakunda', 'Hathazari', 'Patiya'],
+    "Cox's Bazar": ["Cox's Bazar Sadar", 'Teknaf', 'Ukhiya', 'Ramu', 'Chakaria', 'Maheshkhali'],
+    Cumilla: ['Cumilla Sadar', 'Daudkandi', 'Chandina', 'Laksam', 'Chauddagram', 'Muradnagar'],
+    Feni: ['Feni Sadar', 'Chhagalnaiya', 'Daganbhuiyan', 'Sonagazi', 'Parshuram'],
+    Noakhali: ['Noakhali Sadar', 'Begumganj', 'Companiganj', 'Senbagh', 'Hatiya'],
+    Brahmanbaria: ['Brahmanbaria Sadar', 'Ashuganj', 'Kasba', 'Nabinagar', 'Sarail'],
+    Chandpur: ['Chandpur Sadar', 'Hajiganj', 'Kachua', 'Matlab', 'Shahrasti'],
+    Lakshmipur: ['Lakshmipur Sadar', 'Raipur', 'Ramganj', 'Ramgati'],
+    Rangamati: ['Rangamati Sadar', 'Kaptai', 'Baghaichhari', 'Langadu'],
+    Khagrachhari: ['Khagrachhari Sadar', 'Ramgarh', 'Matiranga', 'Dighinala'],
+    Bandarban: ['Bandarban Sadar', 'Lama', 'Ruma', 'Thanchi'],
+  },
+  Sylhet: {
+    Sylhet: ['Sylhet Sadar', 'Zindabazar', 'Amberkhana', 'Subidbazar', 'Beanibazar', 'Golapganj', 'Companiganj'],
+    Moulvibazar: ['Moulvibazar Sadar', 'Sreemangal', 'Kulaura', 'Kamalganj', 'Barlekha'],
+    Habiganj: ['Habiganj Sadar', 'Nabiganj', 'Bahubal', 'Chunarughat', 'Madhabpur'],
+    Sunamganj: ['Sunamganj Sadar', 'Chhatak', 'Jagannathpur', 'Tahirpur', 'Derai'],
+  },
+  Rajshahi: {
+    Rajshahi: ['Rajshahi Sadar', 'Boalia', 'Rajpara', 'Motihar', 'Shah Makhdum', 'Paba', 'Godagari'],
+    Bogura: ['Bogura Sadar', 'Sherpur', 'Shajahanpur', 'Shibganj', 'Gabtali', 'Sariakandi'],
+    Pabna: ['Pabna Sadar', 'Ishwardi', 'Bera', 'Santhia', 'Chatmohar'],
+    Natore: ['Natore Sadar', 'Singra', 'Gurudaspur', 'Baraigram', 'Lalpur'],
+    Naogaon: ['Naogaon Sadar', 'Mohadevpur', 'Patnitala', 'Sapahar', 'Manda'],
+    Sirajganj: ['Sirajganj Sadar', 'Ullahpara', 'Shahjadpur', 'Belkuchi', 'Kazipur'],
+    Joypurhat: ['Joypurhat Sadar', 'Panchbibi', 'Kalai', 'Akkelpur'],
+    Chapainawabganj: ['Chapainawabganj Sadar', 'Shibganj', 'Gomostapur', 'Nachole'],
+  },
+  Khulna: {
+    Khulna: ['Khulna Sadar', 'Sonadanga', 'Khalishpur', 'Daulatpur', 'Rupsha', 'Dumuria'],
+    Jashore: ['Jashore Sadar', 'Benapole', 'Jhikargachha', 'Manirampur', 'Keshabpur'],
+    Satkhira: ['Satkhira Sadar', 'Kalaroa', 'Tala', 'Kaliganj', 'Shyamnagar'],
+    Kushtia: ['Kushtia Sadar', 'Kumarkhali', 'Khoksa', 'Bheramara', 'Daulatpur'],
+    Bagerhat: ['Bagerhat Sadar', 'Mongla', 'Fakirhat', 'Mollahat', 'Morelganj'],
+    Jhenaidah: ['Jhenaidah Sadar', 'Kaliganj', 'Kotchandpur', 'Shailkupa'],
+    Chuadanga: ['Chuadanga Sadar', 'Alamdanga', 'Damurhuda', 'Jibannagar'],
+    Magura: ['Magura Sadar', 'Sreepur', 'Mohammadpur', 'Shalikha'],
+    Meherpur: ['Meherpur Sadar', 'Gangni', 'Mujibnagar'],
+    Narail: ['Narail Sadar', 'Lohagara', 'Kalia'],
+  },
+  Barishal: {
+    Barishal: ['Barishal Sadar', 'Kotwali', 'Babuganj', 'Bakerganj', 'Gournadi', 'Banaripara'],
+    Patuakhali: ['Patuakhali Sadar', 'Kalapara', 'Kuakata', 'Bauphal', 'Galachipa'],
+    Bhola: ['Bhola Sadar', 'Char Fasson', 'Lalmohan', 'Borhanuddin'],
+    Pirojpur: ['Pirojpur Sadar', 'Mathbaria', 'Bhandaria', 'Nesarabad'],
+    Barguna: ['Barguna Sadar', 'Amtali', 'Betagi', 'Patharghata'],
+    Jhalokathi: ['Jhalokathi Sadar', 'Nalchity', 'Rajapur', 'Kathalia'],
+  },
+  Rangpur: {
+    Rangpur: ['Rangpur Sadar', 'Mithapukur', 'Pirganj', 'Badarganj', 'Kaunia'],
+    Dinajpur: ['Dinajpur Sadar', 'Parbatipur', 'Birampur', 'Birganj', 'Fulbari'],
+    Gaibandha: ['Gaibandha Sadar', 'Gobindaganj', 'Palashbari', 'Sundarganj'],
+    Nilphamari: ['Nilphamari Sadar', 'Saidpur', 'Jaldhaka', 'Domar'],
+    Kurigram: ['Kurigram Sadar', 'Ulipur', 'Nageshwari', 'Bhurungamari'],
+    Lalmonirhat: ['Lalmonirhat Sadar', 'Hatibandha', 'Patgram', 'Kaliganj'],
+    Thakurgaon: ['Thakurgaon Sadar', 'Pirganj', 'Ranisankail', 'Baliadangi'],
+    Panchagarh: ['Panchagarh Sadar', 'Tetulia', 'Boda', 'Debiganj'],
+  },
+  Mymensingh: {
+    Mymensingh: ['Mymensingh Sadar', 'Trishal', 'Bhaluka', 'Gafargaon', 'Muktagachha', 'Fulbaria'],
+    Jamalpur: ['Jamalpur Sadar', 'Sarishabari', 'Islampur', 'Melandaha', 'Dewanganj'],
+    Netrokona: ['Netrokona Sadar', 'Kendua', 'Mohanganj', 'Durgapur'],
+    Sherpur: ['Sherpur Sadar', 'Nalitabari', 'Nakla', 'Sreebardi'],
+  },
+};
+
+const BD_DIVISIONS = Object.keys(BD_LOCATIONS);
 
 function readBuyNowItem() {
   try {
@@ -108,8 +185,9 @@ export default function CheckoutPage() {
     email: user?.email || '',
     division: 'Dhaka',
     district: 'Dhaka',
+    area: 'Dhaka South',
     street: '',
-    city: 'Dhaka',
+    city: 'Dhaka South',
     postalCode: '1212',
     notes: '',
   });
@@ -123,6 +201,7 @@ export default function CheckoutPage() {
     street: '',
   });
   const [agreedTerms, setAgreedTerms] = useState(false);
+  const [termsError, setTermsError] = useState('');
 
   const [savedAddresses, setSavedAddresses] = useState([]);
   const [storeCfg, setStoreCfg] = useState({
@@ -155,6 +234,10 @@ export default function CheckoutPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
   const [orderSuccess, setOrderSuccess] = useState(null);
+  const [receiptSnapshot, setReceiptSnapshot] = useState(null);
+  const [copiedOrderId, setCopiedOrderId] = useState(false);
+  const [downloadingReceipt, setDownloadingReceipt] = useState(false);
+  const [receiptError, setReceiptError] = useState('');
 
   useEffect(() => {
     if (user) {
@@ -174,9 +257,14 @@ export default function CheckoutPage() {
     }
   }, [itemsTotal, appliedCoupon]);
 
+  const availableDistricts = Object.keys(BD_LOCATIONS[formData.division] || BD_LOCATIONS.Dhaka);
+  const availableAreas =
+    (BD_LOCATIONS[formData.division] && BD_LOCATIONS[formData.division][formData.district]) ||
+    BD_LOCATIONS.Dhaka.Dhaka;
+
   const isInsideDhaka =
-    (formData.district || '').toLowerCase() === 'dhaka' ||
-    (formData.city || '').toLowerCase().includes('dhaka');
+    (formData.division || '').toLowerCase() === 'dhaka' &&
+    (formData.district || '').toLowerCase() === 'dhaka';
   const retailBaseFee = isInsideDhaka
     ? Number(storeCfg.deliveryChargeInsideDhaka || 60)
     : Number(storeCfg.deliveryChargeOutsideDhaka || 120);
@@ -195,11 +283,37 @@ export default function CheckoutPage() {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({
-      ...prev,
-      [name]: value,
-      ...(name === 'district' ? { division: value, city: prev.city || value } : {}),
-    }));
+    if (name === 'division') {
+      const nextDistricts = Object.keys(BD_LOCATIONS[value] || BD_LOCATIONS.Dhaka);
+      const nextDistrict = nextDistricts[0] || '';
+      const nextAreas = (BD_LOCATIONS[value] && BD_LOCATIONS[value][nextDistrict]) || [];
+      const nextArea = nextAreas[0] || '';
+      setFormData((prev) => ({
+        ...prev,
+        division: value,
+        district: nextDistrict,
+        area: nextArea,
+        city: nextArea || nextDistrict,
+      }));
+    } else if (name === 'district') {
+      const nextAreas =
+        (BD_LOCATIONS[formData.division] && BD_LOCATIONS[formData.division][value]) || [];
+      const nextArea = nextAreas[0] || '';
+      setFormData((prev) => ({
+        ...prev,
+        district: value,
+        area: nextArea,
+        city: nextArea || value,
+      }));
+    } else if (name === 'area') {
+      setFormData((prev) => ({
+        ...prev,
+        area: value,
+        city: value,
+      }));
+    } else {
+      setFormData((prev) => ({ ...prev, [name]: value }));
+    }
     if (error) setError(null);
   };
 
@@ -275,9 +389,12 @@ export default function CheckoutPage() {
     }
 
     if (!agreedTerms) {
-      setError('Please agree to the Terms and Conditions, Privacy Policy & Refund Policy before placing your order.');
+      const msg = 'Please agree to the Terms and Conditions, Privacy Policy & Refund Policy before placing your order.';
+      setTermsError(msg);
+      setError(msg);
       return;
     }
+    setTermsError('');
 
     if (!isRetail && user?.role !== 'WHOLESALE_CUSTOMER' && user?.role !== 'ADMIN') {
       setError('Wholesale checkout requires an approved Wholesale Customer account.');
@@ -307,10 +424,11 @@ export default function CheckoutPage() {
           fullName: formData.fullName.trim(),
           phone: formData.phone.trim(),
           email: formData.email.trim() || undefined,
-          division: formData.district || formData.division,
+          division: formData.division,
           district: formData.district.trim(),
+          area: formData.area.trim() || undefined,
           street: formData.street.trim(),
-          city: formData.city.trim() || formData.district.trim(),
+          city: formData.area.trim() || formData.city.trim() || formData.district.trim(),
           postalCode: formData.postalCode.trim() || '1212',
           billingAddress: sameAsShipping ? undefined : billingData,
         },
@@ -322,6 +440,26 @@ export default function CheckoutPage() {
       const res = await placeOrder(payload);
       const createdOrder = res.data;
 
+      // Capture exact order items & pricing before clearing cart for downloadable receipt
+      setReceiptSnapshot({
+        orderId: createdOrder.id,
+        orderType,
+        paymentMethod,
+        items: cartItems.map((i) => ({
+          name: i.name,
+          size: i.size,
+          color: i.color,
+          quantity: i.quantity,
+          price: i.price,
+        })),
+        subtotal: itemsTotal,
+        discount: couponDiscount,
+        couponCode: appliedCoupon?.code || null,
+        deliveryFee,
+        shippingAddress: payload.shippingAddress,
+        notes: payload.notes,
+      });
+
       if (isBuyNowMode) {
         sessionStorage.removeItem(BUY_NOW_STORAGE_KEY);
         setBuyNowItem(null);
@@ -331,6 +469,7 @@ export default function CheckoutPage() {
       }
 
       setOrderSuccess(createdOrder);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       const msg = err.response?.data?.message || err.message || 'Failed to complete order checkout';
       setError(msg);
@@ -339,69 +478,241 @@ export default function CheckoutPage() {
     }
   };
 
-  // Success Confirmation View
+  // Success Confirmation View (Merged ClothMart + Reference Design)
   if (orderSuccess) {
+    const confirmedAddr = orderSuccess.shippingAddress || receiptSnapshot?.shippingAddress || {};
+    const customerName = confirmedAddr.fullName || user?.name || 'Customer';
+    const orderTypeLabel = orderSuccess.orderType || receiptSnapshot?.orderType || orderType;
+    const isOrderRetail = String(orderTypeLabel).toUpperCase() === 'RETAIL';
+    const paymentLabel = String(orderSuccess.paymentMethod || paymentMethod).replace(/_/g, ' ');
+    const totalPayable = Number(orderSuccess.totalAmount ?? grandTotal);
+    const placedDate = orderSuccess.createdAt ? new Date(orderSuccess.createdAt) : new Date();
+    const placedDateText = placedDate.toLocaleString('en-GB', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    });
+    const displayAddress = [
+      confirmedAddr.street,
+      confirmedAddr.area || confirmedAddr.city,
+      confirmedAddr.district,
+    ]
+      .filter(Boolean)
+      .join(', ');
+
+    const handleCopyOrderId = async () => {
+      try {
+        await navigator.clipboard.writeText(`#${orderSuccess.id}`);
+        setCopiedOrderId(true);
+        setTimeout(() => setCopiedOrderId(false), 2000);
+      } catch {
+        // ignore clipboard denial
+      }
+    };
+
+    const handleDownloadReceipt = async () => {
+      if (downloadingReceipt) return;
+      setReceiptError('');
+      setDownloadingReceipt(true);
+      try {
+        await downloadOrderReceipt({ order: orderSuccess, snapshot: receiptSnapshot });
+      } catch (err) {
+        setReceiptError(err?.message || 'Unable to generate PDF receipt. Please try again.');
+      } finally {
+        setDownloadingReceipt(false);
+      }
+    };
+
+    const nextSteps = [
+      {
+        step: 'Step 1',
+        title: 'We call to confirm',
+        description: 'We check the order and your address with you.',
+        icon: PhoneCall,
+      },
+      {
+        step: 'Step 2',
+        title: 'We pack and ship',
+        description: 'Once confirmed, it goes to the courier.',
+        icon: Package,
+      },
+      {
+        step: 'Step 3',
+        title: 'Delivered, you pay',
+        description: '1-2 days inside Dhaka city. Cash on delivery.',
+        icon: Truck,
+      },
+    ];
+
     return (
-      <div className="bg-gray-50 min-h-screen py-16">
-        <div className="container-page max-w-xl">
-          <div className="card p-8 sm:p-12 text-center shadow-lg">
+      <div className="bg-gray-50 min-h-screen py-10 sm:py-14">
+        <div className="container-page max-w-4xl space-y-6">
+          {/* 1. Order Success / Confirmation Card (Merged) */}
+          <div className="bg-white border border-gray-200 rounded-2xl p-6 sm:p-10 text-center shadow-sm">
             <div className="flex justify-center mb-5">
               <ClothMartLogo variant="horizontal" size="sm" tone="light" />
             </div>
-            <div className="w-20 h-20 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto mb-6 shadow-sm">
-              <CheckCircle2 size={44} />
+
+            <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-4 shadow-sm">
+              <CheckCircle2 size={36} />
             </div>
 
-            <div className="inline-block bg-green-50 text-green-800 text-xs font-bold px-3 py-1 rounded-full mb-3 uppercase tracking-wider">
-              Order Confirmed (#{orderSuccess.id})
-            </div>
-
-            <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight mb-2">
-              Thank You for Your Order!
-            </h1>
-
-            <p className="text-sm text-gray-600 mb-6 leading-relaxed">
-              Your {orderSuccess.orderType?.toLowerCase()} order has been placed successfully. A confirmation has been added to your account dashboard.
+            <p className="text-xs font-bold uppercase tracking-wider text-emerald-700 mb-1.5">
+              Order placed
             </p>
 
-            <div className="bg-gray-50 rounded-xl p-5 text-left text-xs sm:text-sm text-gray-700 space-y-2.5 mb-8 border border-gray-200">
-              <div className="flex justify-between">
-                <span className="text-gray-500">Order Number:</span>
-                <span className="font-bold text-gray-900">#{orderSuccess.id}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-500">Order Channel:</span>
-                <span className="font-bold text-gray-900">{orderSuccess.orderType}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-500">Payment Mode:</span>
-                <span className="font-bold text-gray-900">{orderSuccess.paymentMethod?.replace(/_/g, ' ')}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-500">Delivery Address:</span>
-                <span className="font-semibold text-gray-900 text-right">
-                  {orderSuccess.shippingAddress?.street}, {orderSuccess.shippingAddress?.city}
-                </span>
-              </div>
-              <div className="pt-2 border-t border-gray-200 flex justify-between font-black text-sm">
-                <span>Total Amount:</span>
-                <span className="text-primary-600">৳{Number(orderSuccess.totalAmount).toLocaleString()}</span>
-              </div>
+            <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight mb-2">
+              Thank you, {customerName}!
+            </h1>
+
+            <p className="text-sm text-gray-600 max-w-md mx-auto leading-relaxed mb-5">
+              Your {String(orderTypeLabel).toLowerCase()} order has been received. Pay{' '}
+              <strong className="text-gray-900">৳{totalPayable.toLocaleString()}</strong> in cash
+              when it arrives.
+            </p>
+
+            {/* Copyable Order Number Pill */}
+            <div className="inline-flex items-center gap-2.5 bg-gray-100 border border-gray-200 rounded-full px-5 py-2 mb-3">
+              <span className="text-xs font-medium text-gray-500">Order</span>
+              <span className="text-sm sm:text-base font-black text-gray-900 tracking-wide">
+                #{orderSuccess.id}
+              </span>
+              <button
+                type="button"
+                onClick={handleCopyOrderId}
+                aria-label="Copy order number"
+                title="Copy order number"
+                className="p-1 rounded-full text-gray-500 hover:text-primary-600 hover:bg-white transition"
+              >
+                {copiedOrderId ? (
+                  <Check size={15} className="text-emerald-600" />
+                ) : (
+                  <Copy size={15} />
+                )}
+              </button>
             </div>
 
-            <div className="flex flex-col sm:flex-row gap-3">
-              <Link to="/orders" className="flex-1">
-                <Button variant="primary" fullWidth className="font-bold gap-2">
-                  <Package size={16} /> View My Orders
-                </Button>
-              </Link>
-              <Link to={isRetail ? '/shop/retail' : '/shop/wholesale'} className="flex-1">
-                <Button variant="secondary" fullWidth className="font-bold">
-                  Continue Shopping
-                </Button>
-              </Link>
+            <p className="text-xs text-gray-500">
+              Placed {placedDateText} · keep this number to track your order
+            </p>
+
+            {/* 2. Actual Order Information Summary Box */}
+            <div className="mt-7 bg-gray-50 rounded-xl p-5 text-left text-xs sm:text-sm text-gray-700 space-y-2.5 border border-gray-200 max-w-2xl mx-auto">
+              <div className="flex justify-between gap-4">
+                <span className="text-gray-500 shrink-0">Order Number:</span>
+                <span className="font-bold text-gray-900">#{orderSuccess.id}</span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-gray-500 shrink-0">Order Channel:</span>
+                <span className="font-bold text-gray-900">{orderTypeLabel}</span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-gray-500 shrink-0">Payment Mode:</span>
+                <span className="font-bold text-gray-900">{paymentLabel}</span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-gray-500 shrink-0">Delivery Address:</span>
+                <span className="font-semibold text-gray-900 text-right">
+                  {displayAddress || '—'}
+                </span>
+              </div>
+              {receiptSnapshot?.notes && (
+                <div className="flex justify-between gap-4">
+                  <span className="text-gray-500 shrink-0">Delivery Note:</span>
+                  <span className="text-gray-800 text-right">{receiptSnapshot.notes}</span>
+                </div>
+              )}
+              {receiptSnapshot && (
+                <>
+                  <div className="flex justify-between gap-4 pt-2 border-t border-gray-200">
+                    <span className="text-gray-500 shrink-0">Subtotal:</span>
+                    <span className="font-semibold text-gray-900">
+                      ৳{Number(receiptSnapshot.subtotal || 0).toLocaleString()}
+                    </span>
+                  </div>
+                  {Number(receiptSnapshot.discount || 0) > 0 && (
+                    <div className="flex justify-between gap-4 text-emerald-700">
+                      <span className="shrink-0">
+                        Discount{receiptSnapshot.couponCode ? ` (${receiptSnapshot.couponCode})` : ''}:
+                      </span>
+                      <span className="font-semibold">
+                        -৳{Number(receiptSnapshot.discount).toLocaleString()}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex justify-between gap-4">
+                    <span className="text-gray-500 shrink-0">Delivery Charge:</span>
+                    <span className="font-semibold text-gray-900">
+                      {Number(receiptSnapshot.deliveryFee || 0) === 0
+                        ? '৳0'
+                        : `৳${Number(receiptSnapshot.deliveryFee).toLocaleString()}`}
+                    </span>
+                  </div>
+                </>
+              )}
+              <div className="pt-2 border-t border-gray-200 flex justify-between font-black text-sm sm:text-base">
+                <span className="text-gray-900">Total Amount:</span>
+                <span className="text-primary-600">৳{totalPayable.toLocaleString()}</span>
+              </div>
             </div>
           </div>
+
+          {/* 3. What happens next (Exactly 3 steps) */}
+          <section aria-labelledby="what-happens-next-heading" className="space-y-3">
+            <h2
+              id="what-happens-next-heading"
+              className="text-base sm:text-lg font-bold text-gray-900 px-1"
+            >
+              What happens next
+            </h2>
+            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-gray-200">
+              {nextSteps.map(({ step, title, description, icon: Icon }) => (
+                <div key={step} className="p-5 flex items-start gap-3.5">
+                  <div className="w-10 h-10 rounded-full bg-primary-50 text-primary-600 flex items-center justify-center shrink-0">
+                    <Icon size={18} />
+                  </div>
+                  <div className="min-w-0">
+                    <span className="block text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                      {step}
+                    </span>
+                    <h3 className="text-sm font-bold text-gray-900 mt-0.5">{title}</h3>
+                    <p className="text-xs text-gray-600 mt-1 leading-relaxed">{description}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* 4. Bottom Action Buttons (Exactly 3 actions at the very bottom) */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+            <Link to="/orders" className="block">
+              <Button variant="primary" fullWidth className="font-bold gap-2 py-3">
+                <Package size={16} /> View My Orders
+              </Button>
+            </Link>
+            <Link to={isOrderRetail ? '/shop/retail' : '/shop/wholesale'} className="block">
+              <Button variant="secondary" fullWidth className="font-bold py-3">
+                Continue Shopping
+              </Button>
+            </Link>
+            <button
+              type="button"
+              onClick={handleDownloadReceipt}
+              disabled={downloadingReceipt}
+              className="w-full py-3 px-4 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 text-sm font-bold inline-flex items-center justify-center gap-2 transition shadow-sm disabled:opacity-60"
+            >
+              <Download size={16} />
+              {downloadingReceipt ? 'Generating PDF...' : 'Download Order Receipt'}
+            </button>
+          </div>
+          {receiptError && (
+            <p className="text-xs font-medium text-red-600 text-center" role="alert">
+              {receiptError}
+            </p>
+          )}
         </div>
       </div>
     );
@@ -539,31 +850,105 @@ export default function CheckoutPage() {
                 </div>
               </div>
 
-              {/* 2. Shipping Address */}
-              <div className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm space-y-4">
-                <div className="flex items-center justify-between flex-wrap gap-2">
-                  <h2 className="text-sm font-bold text-gray-900 border-l-4 border-primary-600 pl-2.5">
-                    Shipping Address
-                  </h2>
+              {/* 1. Contact (Reference Card 1) */}
+              <div className="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-gray-200 flex items-center gap-2.5">
+                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-primary-600 text-white text-xs font-bold shrink-0">
+                    1
+                  </span>
+                  <h2 className="text-sm font-bold text-gray-900">Contact</h2>
+                </div>
+
+                <div className="p-5 space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label htmlFor="checkout-fullName" className="block text-xs font-bold text-gray-800 mb-1.5">
+                        Full name
+                      </label>
+                      <input
+                        id="checkout-fullName"
+                        type="text"
+                        name="fullName"
+                        value={formData.fullName}
+                        onChange={handleChange}
+                        placeholder="Enter your full name"
+                        required
+                        className="w-full rounded-full border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 focus:border-primary-600 focus:outline-none focus:ring-2 focus:ring-primary-100 transition"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="checkout-phone" className="block text-xs font-bold text-gray-800 mb-1.5">
+                        Phone
+                      </label>
+                      <input
+                        id="checkout-phone"
+                        type="tel"
+                        name="phone"
+                        value={formData.phone}
+                        onChange={handleChange}
+                        placeholder="01XXXXXXXXX"
+                        required
+                        className="w-full rounded-full border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 focus:border-primary-600 focus:outline-none focus:ring-2 focus:ring-primary-100 transition"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label htmlFor="checkout-email" className="block text-xs font-bold text-gray-800 mb-1.5">
+                      Email (optional)
+                    </label>
+                    <input
+                      id="checkout-email"
+                      type="email"
+                      name="email"
+                      value={formData.email}
+                      onChange={handleChange}
+                      placeholder="you@example.com"
+                      className="w-full rounded-full border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 focus:border-primary-600 focus:outline-none focus:ring-2 focus:ring-primary-100 transition"
+                    />
+                    <p className="mt-1.5 text-xs text-gray-500">
+                      For order updates. Leave it blank if you like.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* 2. Delivery address (Reference Card 2) */}
+              <div className="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-gray-200 flex items-center justify-between flex-wrap gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-primary-600 text-white text-xs font-bold shrink-0">
+                      2
+                    </span>
+                    <h2 className="text-sm font-bold text-gray-900">Delivery address</h2>
+                  </div>
                   {savedAddresses.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
                       {savedAddresses.map((a) => (
                         <button
                           key={a.id}
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            const matchedDiv = BD_DIVISIONS.includes(a.division) ? a.division : 'Dhaka';
+                            const divDistricts = Object.keys(BD_LOCATIONS[matchedDiv]);
+                            const matchedDist = divDistricts.includes(a.district)
+                              ? a.district
+                              : divDistricts[0];
+                            const distAreas = BD_LOCATIONS[matchedDiv][matchedDist] || [];
+                            const matchedArea = distAreas.includes(a.city) ? a.city : distAreas[0] || '';
                             setFormData((p) => ({
                               ...p,
-                              fullName: a.recipientName,
-                              phone: a.phone,
-                              division: a.division,
-                              district: a.district,
-                              city: a.city,
-                              street: a.street,
+                              fullName: a.recipientName || p.fullName,
+                              phone: a.phone || p.phone,
+                              division: matchedDiv,
+                              district: matchedDist,
+                              area: matchedArea,
+                              city: a.city || matchedArea,
+                              street: a.street || '',
                               postalCode: a.postalCode || '1212',
-                            }))
-                          }
-                          className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-gray-100 hover:bg-primary-50 text-gray-700 hover:text-primary-700 border border-gray-200"
+                            }));
+                          }}
+                          className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-gray-100 hover:bg-primary-50 text-gray-700 hover:text-primary-700 border border-gray-200 transition"
                         >
                           Use {a.label}
                         </button>
@@ -572,73 +957,97 @@ export default function CheckoutPage() {
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <input
-                    type="text"
-                    name="fullName"
-                    value={formData.fullName}
-                    onChange={handleChange}
-                    placeholder="Full Name *"
-                    required
-                    className="w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 focus:border-primary-600 focus:outline-none"
-                  />
-                  <div className="flex rounded-lg border border-gray-300 overflow-hidden focus-within:border-primary-600">
-                    <span className="inline-flex items-center px-3 bg-gray-50 text-xs font-semibold text-gray-600 border-r border-gray-300">
-                      +88
-                    </span>
-                    <input
-                      type="tel"
-                      name="phone"
-                      value={formData.phone}
+                <div className="p-5 space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label htmlFor="checkout-division" className="block text-xs font-bold text-gray-800 mb-1.5">
+                        Division
+                      </label>
+                      <select
+                        id="checkout-division"
+                        name="division"
+                        value={formData.division}
+                        onChange={handleChange}
+                        className="w-full rounded-full border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 focus:border-primary-600 focus:outline-none focus:ring-2 focus:ring-primary-100 transition"
+                      >
+                        {BD_DIVISIONS.map((div) => (
+                          <option key={div} value={div}>
+                            {div}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="checkout-district" className="block text-xs font-bold text-gray-800 mb-1.5">
+                        District
+                      </label>
+                      <select
+                        id="checkout-district"
+                        name="district"
+                        value={formData.district}
+                        onChange={handleChange}
+                        className="w-full rounded-full border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 focus:border-primary-600 focus:outline-none focus:ring-2 focus:ring-primary-100 transition"
+                      >
+                        {availableDistricts.map((dist) => (
+                          <option key={dist} value={dist}>
+                            {dist}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label htmlFor="checkout-area" className="block text-xs font-bold text-gray-800 mb-1.5">
+                        Area
+                      </label>
+                      <select
+                        id="checkout-area"
+                        name="area"
+                        value={formData.area}
+                        onChange={handleChange}
+                        className="w-full rounded-full border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 focus:border-primary-600 focus:outline-none focus:ring-2 focus:ring-primary-100 transition"
+                      >
+                        {availableAreas.map((area) => (
+                          <option key={area} value={area}>
+                            {area}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label htmlFor="checkout-street" className="block text-xs font-bold text-gray-800 mb-1.5">
+                      Address
+                    </label>
+                    <textarea
+                      id="checkout-street"
+                      name="street"
+                      value={formData.street}
                       onChange={handleChange}
-                      placeholder="017XXXXXXXX *"
+                      rows={3}
                       required
-                      className="w-full px-3 py-2.5 text-sm text-gray-900 focus:outline-none"
+                      placeholder="House no. / road / building / landmark"
+                      className="w-full rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 focus:border-primary-600 focus:outline-none focus:ring-2 focus:ring-primary-100 resize-none transition"
                     />
                   </div>
-                </div>
 
-                <input
-                  type="email"
-                  name="email"
-                  value={formData.email}
-                  onChange={handleChange}
-                  placeholder="Email address"
-                  className="w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 focus:border-primary-600 focus:outline-none"
-                />
-
-                <input
-                  type="text"
-                  name="street"
-                  value={formData.street}
-                  onChange={handleChange}
-                  placeholder="ex: House no. / building / street / area *"
-                  required
-                  className="w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 focus:border-primary-600 focus:outline-none"
-                />
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <select
-                    name="district"
-                    value={formData.district}
-                    onChange={handleChange}
-                    aria-label="District"
-                    className="w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 bg-white focus:border-primary-600 focus:outline-none"
-                  >
-                    {BD_DISTRICTS.map((dist) => (
-                      <option key={dist} value={dist}>
-                        {dist}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    name="city"
-                    value={formData.city}
-                    onChange={handleChange}
-                    placeholder="City / Thana (Optional)"
-                    className="w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 focus:border-primary-600 focus:outline-none"
-                  />
+                  <div>
+                    <label htmlFor="checkout-notes" className="block text-xs font-bold text-gray-800 mb-1.5">
+                      Note for delivery (optional)
+                    </label>
+                    <textarea
+                      id="checkout-notes"
+                      name="notes"
+                      value={formData.notes}
+                      onChange={handleChange}
+                      rows={2}
+                      placeholder="Anything the delivery person should know"
+                      className="w-full rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 focus:border-primary-600 focus:outline-none focus:ring-2 focus:ring-primary-100 resize-none transition"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -786,51 +1195,42 @@ export default function CheckoutPage() {
                 </div>
               </div>
 
-              {/* 4. Special Notes (Optional) */}
-              <div className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm space-y-2.5">
-                <h2 className="text-sm font-bold text-gray-900 border-l-4 border-primary-600 pl-2.5">
-                  Special notes <span className="font-normal text-gray-400 text-xs">(Optional)</span>
-                </h2>
-                <textarea
-                  name="notes"
-                  value={formData.notes}
-                  onChange={handleChange}
-                  maxLength={90}
-                  rows={3}
-                  placeholder="Delivery instructions or preferred call time..."
-                  className="w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 focus:border-primary-600 focus:outline-none resize-none"
-                />
-                <p className="text-[11px] text-gray-400">{formData.notes.length} / 90 characters</p>
-              </div>
-
-              {/* 5. Terms & Place Order Button */}
+              {/* 4. Terms & Place Order Button */}
               <div className="space-y-4">
-                <label className="flex items-start gap-2.5 text-xs text-gray-600 cursor-pointer leading-relaxed">
-                  <input
-                    type="checkbox"
-                    checked={agreedTerms}
-                    onChange={(e) => {
-                      setAgreedTerms(e.target.checked);
-                      if (error) setError(null);
-                    }}
-                    className="mt-0.5 rounded text-primary-600 focus:ring-primary-500"
-                  />
-                  <span>
-                    I have read and agree to the{' '}
-                    <Link to="/page/terms" className="text-primary-600 font-medium hover:underline">
-                      Terms and Conditions
-                    </Link>
-                    ,{' '}
-                    <Link to="/page/privacy-policy" className="text-primary-600 font-medium hover:underline">
-                      Privacy Policy
-                    </Link>{' '}
-                    &amp;{' '}
-                    <Link to="/page/return-policy" className="text-primary-600 font-medium hover:underline">
-                      Refund and Return Policy
-                    </Link>
-                    .
-                  </span>
-                </label>
+                <div className="space-y-1.5">
+                  <label className="flex items-start gap-2.5 text-xs text-gray-600 cursor-pointer leading-relaxed">
+                    <input
+                      type="checkbox"
+                      checked={agreedTerms}
+                      onChange={(e) => {
+                        setAgreedTerms(e.target.checked);
+                        if (e.target.checked) setTermsError('');
+                        if (error) setError(null);
+                      }}
+                      className="mt-0.5 rounded text-primary-600 focus:ring-primary-500"
+                    />
+                    <span>
+                      I have read and agree to the{' '}
+                      <Link to="/terms" className="text-primary-600 font-medium hover:underline">
+                        Terms and Conditions
+                      </Link>
+                      ,{' '}
+                      <Link to="/privacy" className="text-primary-600 font-medium hover:underline">
+                        Privacy Policy
+                      </Link>{' '}
+                      &amp;{' '}
+                      <Link to="/return-policy" className="text-primary-600 font-medium hover:underline">
+                        Refund and Return Policy
+                      </Link>
+                      .
+                    </span>
+                  </label>
+                  {termsError && (
+                    <p className="text-xs font-medium text-red-600 pl-6" role="alert">
+                      {termsError}
+                    </p>
+                  )}
+                </div>
 
                 <button
                   type="submit"

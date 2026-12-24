@@ -15,8 +15,9 @@ import ProtectedRoute, {
   SuperAdminRoute,
 } from '../components/common/ProtectedRoute.jsx';
 
-// Primary landing page (eager for fastest LCP)
+// Primary landing page & Cart (eager for instant 0ms navigation)
 import RetailShopPage from '../features/retail/pages/RetailShopPage.jsx';
+import CartPage from '../features/cart/pages/CartPage.jsx';
 
 // Lazy-loaded Storefront & Customer Pages
 const AdminLayout = lazy(() => import('../layouts/AdminLayout.jsx'));
@@ -28,7 +29,6 @@ const WholesaleShopAllPage = lazy(() => import('../features/wholesale/pages/Whol
 const WholesaleProductDetailsPage = lazy(() => import('../features/wholesale/pages/WholesaleProductDetailsPage.jsx'));
 const WholesaleApplyPage = lazy(() => import('../features/wholesale/pages/WholesaleApplyPage.jsx'));
 const WholesaleApplicationStatusPage = lazy(() => import('../features/wholesale/pages/WholesaleApplicationStatusPage.jsx'));
-const CartPage = lazy(() => import('../features/cart/pages/CartPage.jsx'));
 const CheckoutPage = lazy(() => import('../features/checkout/pages/CheckoutPage.jsx'));
 const CustomerOrdersPage = lazy(() => import('../features/customer/pages/CustomerOrdersPage.jsx'));
 const WishlistPage = lazy(() => import('../features/customer/pages/WishlistPage.jsx'));

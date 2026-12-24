@@ -67,6 +67,32 @@ export function PageLoader({ message = 'Loading…' }) {
   );
 }
 
+// Minimal brand-text loader for Admin Dashboard & clean transitions (no rotating spinner)
+export function BrandTextLoader({ message = '', compact = false }) {
+  return (
+    <div
+      className={`flex flex-col items-center justify-center text-center select-none ${
+        compact ? 'py-6 px-4' : 'min-h-[40vh] py-12 px-4'
+      }`}
+      role="status"
+      aria-live="polite"
+      aria-label={message || 'Loading ClothMart'}
+    >
+      <span
+        className={`font-black tracking-tight animate-pulse ${
+          compact ? 'text-lg sm:text-xl' : 'text-2xl sm:text-3xl'
+        }`}
+      >
+        <span className="text-[#EA6A1A]">Cloth</span>
+        <span className="text-[#1E4F91]">Mart</span>
+      </span>
+      {message && (
+        <p className="mt-1.5 text-gray-500 text-xs font-medium">{message}</p>
+      )}
+    </div>
+  );
+}
+
 // Inline section loader
 export default function Loader({ message = 'Loading…' }) {
   return (

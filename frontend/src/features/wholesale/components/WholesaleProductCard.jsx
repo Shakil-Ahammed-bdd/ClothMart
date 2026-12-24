@@ -2,7 +2,7 @@
 // YUSHA-inspired minimalist wholesale product card matching RetailProductCard's design language
 // while preserving wholesale unit pricing, wholesale discounts, MOQ badge, and bulk quick-add.
 
-import { useState, memo } from 'react';
+import { useState, useRef, memo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ShoppingBag, Heart, Check } from 'lucide-react';
 import { formatPrice } from '../../../utils/formatters.js';
@@ -16,7 +16,7 @@ import { useWishlist } from '../../../context/WishlistContext.jsx';
 
 function WholesaleProductCard({ product }) {
   const navigate = useNavigate();
-  const { addWholesaleItem } = useCart();
+  const { wholesaleItems, addWholesaleItem, removeWholesaleItem } = useCart();
   const { isWishlisted, toggleWishlist } = useWishlist();
   const wishlisted = isWishlisted(product.id);
 
@@ -32,23 +32,43 @@ function WholesaleProductCard({ product }) {
   const currentStock = eligibleVariant ? Number(eligibleVariant.stock) : 0;
   const isOutOfStock = !eligibleVariant || currentStock < moq;
 
-  const [addedNotice, setAddedNotice] = useState(false);
+  const inCartItem =
+    wholesaleItems.find((i) => eligibleVariant && Number(i.variantId) === Number(eligibleVariant.id)) ||
+    wholesaleItems.find((i) => Number(i.productId) === Number(product.id)) ||
+    null;
+  const isInCart = Boolean(inCartItem);
+
+  const togglingRef = useRef(false);
   const [cartError, setCartError] = useState('');
 
   const hasDiscount =
     Number(product.wholesaleDiscountPct) > 0 &&
     Number(product.basePrice) > Number(product.wholesalePrice);
 
-  const handleQuickAdd = async (e) => {
+  const handleToggleCart = async (e) => {
     e.preventDefault();
     e.stopPropagation();
+    if (togglingRef.current) return;
     setCartError('');
+
+    // Toggle OFF: remove immediately if already in cart
+    if (isInCart && inCartItem) {
+      togglingRef.current = true;
+      try {
+        await removeWholesaleItem(inCartItem.variantId);
+      } finally {
+        togglingRef.current = false;
+      }
+      return;
+    }
 
     if (isOutOfStock || !eligibleVariant) {
       navigate(`/shop/wholesale/${product.slug}`);
       return;
     }
 
+    // Toggle ON: optimistic add updates state instantaneously
+    togglingRef.current = true;
     try {
       await addWholesaleItem({
         productId: product.id,
@@ -65,11 +85,11 @@ function WholesaleProductCard({ product }) {
         stock: eligibleVariant.stock,
         imageUrl: productImageUrl,
       });
-      setAddedNotice(true);
-      setTimeout(() => setAddedNotice(false), 1800);
     } catch (err) {
       setCartError(err.response?.data?.message || err.message || 'Could not add wholesale lot.');
-      setTimeout(() => setCartError(''), 2500);
+      setTimeout(() => setCartError(''), 2800);
+    } finally {
+      togglingRef.current = false;
     }
   };
 
@@ -110,19 +130,32 @@ function WholesaleProductCard({ product }) {
           <Heart size={16} className={wishlisted ? 'fill-primary-600' : ''} />
         </button>
 
-        {/* Bottom-left Quick Add MOQ Lot */}
+        {/* Bottom-left Toggle Add/Remove MOQ Lot Button */}
         <button
           type="button"
-          onClick={handleQuickAdd}
-          title={isOutOfStock ? 'View lot details' : `Quick add ${moq} units (MOQ) to cart`}
-          aria-label={isOutOfStock ? 'View lot details' : `Quick add ${moq} units to cart`}
-          className={`absolute bottom-2.5 left-2.5 z-10 flex h-8 w-8 items-center justify-center rounded-full shadow-sm transition hover:scale-105 ${
-            addedNotice
-              ? 'bg-emerald-600 text-white'
+          onClick={handleToggleCart}
+          title={
+            isInCart
+              ? 'Remove lot from cart'
+              : isOutOfStock
+              ? 'View lot details'
+              : `Add ${moq} units (MOQ) to cart`
+          }
+          aria-label={
+            isInCart
+              ? `Remove ${product.name} from cart`
+              : isOutOfStock
+              ? `View ${product.name} lot details`
+              : `Add ${moq} units of ${product.name} to cart`
+          }
+          aria-pressed={isInCart}
+          className={`absolute bottom-2.5 left-2.5 z-10 flex h-8 w-8 items-center justify-center rounded-full shadow-sm transition-all duration-150 hover:scale-105 active:scale-95 ${
+            isInCart
+              ? 'bg-emerald-600 text-white hover:bg-emerald-700'
               : 'bg-white/95 text-primary-600 hover:bg-primary-600 hover:text-white'
           }`}
         >
-          {addedNotice ? <Check size={15} /> : <ShoppingBag size={15} />}
+          {isInCart ? <Check size={15} /> : <ShoppingBag size={15} />}
         </button>
 
         {/* Bottom-right Status / Discount Pill */}
