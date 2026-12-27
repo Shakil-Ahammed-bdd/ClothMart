@@ -322,13 +322,6 @@ export default function RetailShopPage() {
         onExploreSale={() => navigate('/shop?onSale=true')}
       />
 
-      {/* ── Primary Homepage H1 (SEO + Store Identity) ── */}
-      <div className="container-page pt-5 pb-1">
-        <h1 className="text-lg sm:text-2xl font-black text-gray-900 tracking-tight">
-          Shop Quality Kids&apos; Clothing Online at ClothMart
-        </h1>
-      </div>
-
       {/* ── Featured Categories & Curated Collections (with instant skeleton) ── */}
       {showcaseProducts.length === 0 && loading ? (
         <div className="container-page pt-4 space-y-6" aria-busy="true" aria-label="Loading homepage collections">
