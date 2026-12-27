@@ -74,7 +74,7 @@ export default function ContactSupportPage() {
             <div className="space-y-3 text-xs text-gray-600">
               <p className="flex items-start gap-2.5"><MapPin size={16} className="text-primary-600 shrink-0" /> {config?.officeAddress || 'Dhaka, Bangladesh'}</p>
               <p className="flex items-center gap-2.5"><Phone size={16} className="text-primary-600 shrink-0" /> {config?.supportPhone || '+880 1700-112233'}</p>
-              <p className="flex items-center gap-2.5"><Mail size={16} className="text-primary-600 shrink-0" /> {config?.supportEmail || 'support@clothmart.com.bd'}</p>
+              <p className="flex items-center gap-2.5"><Mail size={16} className="text-primary-600 shrink-0" /> <a href={`mailto:${config?.supportEmail || 'clothmartshopping@gmail.com'}`} className="hover:text-primary-600 transition-colors">{config?.supportEmail || 'clothmartshopping@gmail.com'}</a></p>
             </div>
             <div className="p-3.5 rounded-xl bg-primary-50 text-primary-900 text-xs">
               <strong>Support Hours:</strong> Saturday – Thursday, 10:00 AM – 8:00 PM (BST)

@@ -52,9 +52,18 @@ export const getProductVisibilityWhere = (storefront) => {
   };
 };
 
+const formatCategoryDisplayName = (name = '') => {
+  const trimmed = String(name || '').trim();
+  if (!trimmed) return trimmed;
+  if (trimmed === trimmed.toLowerCase()) {
+    return trimmed.replace(/\b([a-z])/g, (char) => char.toUpperCase());
+  }
+  return trimmed;
+};
+
 export const toWholesaleCategory = (category) => ({
   id: category.id,
-  name: category.name,
+  name: formatCategoryDisplayName(category.name),
   slug: category.slug,
   imageUrl: category.imageUrl || null,
   showInNav: category.showInNav !== false,

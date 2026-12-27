@@ -33,6 +33,25 @@ function writeCache(key, products, total) {
   suggestionCache.set(key, { ts: Date.now(), products, total });
 }
 
+function findPrefixCache(prefixKey, trimmedLower, isWholesale) {
+  const scopePrefix = isWholesale ? 'WHOLESALE:' : 'RETAIL:';
+  // Walk backwards from length-1 down to 1 to find the closest cached prefix
+  for (let len = trimmedLower.length - 1; len >= 1; len -= 1) {
+    const candidate = readCache(`${scopePrefix}${trimmedLower.slice(0, len)}`);
+    if (candidate && candidate.products.length > 0) {
+      const words = trimmedLower.split(/\s+/).filter(Boolean);
+      const filtered = candidate.products.filter((p) => {
+        const hay = `${p.name || ''} ${p.category?.name || ''}`.toLowerCase();
+        return words.every((w) => hay.includes(w));
+      });
+      if (filtered.length > 0) {
+        return { products: filtered, total: filtered.length };
+      }
+    }
+  }
+  return null;
+}
+
 function escapeRegExp(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -102,7 +121,7 @@ export default function LiveSearchBar({ isOpen, onClose, isWholesale = false }) 
     }
   }, [highlightedIndex]);
 
-  // Debounced live product search with in-memory TTL cache + stale cancellation
+  // Debounced live product search (80ms) with exact cache, instant prefix preview, & stale-request cancellation
   useEffect(() => {
     if (!isOpen) return;
     const trimmed = query.trim();
@@ -117,7 +136,8 @@ export default function LiveSearchBar({ isOpen, onClose, isWholesale = false }) 
       return;
     }
 
-    const cacheKey = `${isWholesale ? 'WHOLESALE' : 'RETAIL'}:${trimmed.toLowerCase()}`;
+    const lower = trimmed.toLowerCase();
+    const cacheKey = `${isWholesale ? 'WHOLESALE' : 'RETAIL'}:${lower}`;
     const cached = readCache(cacheKey);
     if (cached) {
       reqSeqRef.current += 1;
@@ -127,6 +147,13 @@ export default function LiveSearchBar({ isOpen, onClose, isWholesale = false }) 
       setError('');
       setHighlightedIndex(-1);
       return;
+    }
+
+    // Immediately show matching cached prefix items while fresh backend request completes
+    const prefixHit = findPrefixCache(cacheKey, lower, isWholesale);
+    if (prefixHit) {
+      setSuggestions(prefixHit.products);
+      setTotalMatches(prefixHit.total);
     }
 
     const seq = ++reqSeqRef.current;
@@ -158,13 +185,15 @@ export default function LiveSearchBar({ isOpen, onClose, isWholesale = false }) 
         setHighlightedIndex(-1);
       } catch (err) {
         if (seq !== reqSeqRef.current) return;
-        setSuggestions([]);
-        setTotalMatches(0);
+        if (!prefixHit) {
+          setSuggestions([]);
+          setTotalMatches(0);
+        }
         setError(err.response?.data?.message || 'Unable to load search suggestions.');
       } finally {
         if (seq === reqSeqRef.current) setLoading(false);
       }
-    }, 180);
+    }, 80);
 
     return () => clearTimeout(timer);
   }, [query, isOpen, isWholesale]);
@@ -222,9 +251,9 @@ export default function LiveSearchBar({ isOpen, onClose, isWholesale = false }) 
   return (
     <div
       ref={containerRef}
-      className="border-t border-gray-100 bg-white shadow-md relative z-50 animate-fade-in"
+      className="border-t border-gray-100 bg-white shadow-md relative z-[60] animate-fade-in"
     >
-      <div className="container-page max-w-5xl py-3">
+      <div className="container-page max-w-5xl py-3 relative">
         <div className="relative flex items-center gap-2">
           <button
             type="button"
@@ -270,11 +299,11 @@ export default function LiveSearchBar({ isOpen, onClose, isWholesale = false }) 
           </button>
         </div>
 
-        {/* Autocomplete Dropdown directly below input */}
+        {/* Autocomplete Dropdown floating strictly ABOVE the banner (zero layout shift) */}
         {trimmedQuery && (
           <div
             role="listbox"
-            className="mt-2 bg-white border border-gray-200 rounded-xl shadow-2xl max-h-[70vh] overflow-y-auto overscroll-contain divide-y divide-gray-100"
+            className="absolute left-4 right-4 sm:left-6 sm:right-6 lg:left-8 lg:right-8 top-full z-[70] bg-white border border-gray-200 rounded-b-xl rounded-t-md shadow-2xl max-h-[70vh] overflow-y-auto overscroll-contain divide-y divide-gray-100"
           >
             {loading && suggestions.length === 0 ? (
               <div className="px-4 py-6 text-center text-xs text-gray-500">

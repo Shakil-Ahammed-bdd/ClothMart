@@ -511,6 +511,49 @@ function buildProductSortOrder(sortBy, priceField = 'retailPrice') {
   return { createdAt: 'desc' };
 }
 
+const STANDARD_SIZE_ORDER = [
+  'XXS',
+  'XS',
+  'S',
+  'M',
+  'L',
+  'XL',
+  'XXL',
+  '2XL',
+  'XXXL',
+  '3XL',
+  '4XL',
+  '5XL',
+];
+
+function formatFacetLabel(raw = '') {
+  const cleaned = String(raw || '').trim().replace(/\s+/g, ' ');
+  if (!cleaned) return '';
+  return cleaned
+    .toLowerCase()
+    .replace(/\b([a-z])/g, (m) => m.toUpperCase());
+}
+
+function compareSizes(a, b) {
+  const ua = String(a || '').trim().toUpperCase();
+  const ub = String(b || '').trim().toUpperCase();
+  const ia = STANDARD_SIZE_ORDER.indexOf(ua);
+  const ib = STANDARD_SIZE_ORDER.indexOf(ub);
+  if (ia !== -1 && ib !== -1) return ia - ib;
+  if (ia !== -1) return -1;
+  if (ib !== -1) return 1;
+
+  const numA = parseFloat(ua);
+  const numB = parseFloat(ub);
+  const hasNumA = !Number.isNaN(numA) && /^\d/.test(ua);
+  const hasNumB = !Number.isNaN(numB) && /^\d/.test(ub);
+  if (hasNumA && hasNumB && numA !== numB) return numA - numB;
+  if (hasNumA && !hasNumB) return -1;
+  if (!hasNumA && hasNumB) return 1;
+
+  return ua.localeCompare(ub, undefined, { numeric: true, sensitivity: 'base' });
+}
+
 async function getActiveVariantFacets(storefront) {
   const productWhere = storefront
     ? getProductVisibilityWhere(storefront)
@@ -521,19 +564,33 @@ async function getActiveVariantFacets(storefront) {
   });
   const sizeMap = new Map();
   const colorMap = new Map();
+
   for (const r of rows) {
-    if (r.size) {
-      const prev = sizeMap.get(r.size) || false;
-      sizeMap.set(r.size, prev || r.stock > 0);
+    if (r.size && String(r.size).trim()) {
+      const displaySize = String(r.size).trim();
+      const key = displaySize.toLowerCase();
+      const prev = sizeMap.get(key);
+      if (prev) {
+        prev.inStock = prev.inStock || r.stock > 0;
+      } else {
+        sizeMap.set(key, { value: displaySize, inStock: r.stock > 0 });
+      }
     }
-    if (r.color) {
-      const prev = colorMap.get(r.color) || false;
-      colorMap.set(r.color, prev || r.stock > 0);
+    if (r.color && String(r.color).trim()) {
+      const key = String(r.color).trim().toLowerCase();
+      const displayColor = formatFacetLabel(r.color);
+      const prev = colorMap.get(key);
+      if (prev) {
+        prev.inStock = prev.inStock || r.stock > 0;
+      } else {
+        colorMap.set(key, { value: displayColor, inStock: r.stock > 0 });
+      }
     }
   }
+
   return {
-    sizes: Array.from(sizeMap.entries()).map(([value, hasStock]) => ({ value, inStock: hasStock })),
-    colors: Array.from(colorMap.entries()).map(([value, hasStock]) => ({ value, inStock: hasStock })),
+    sizes: Array.from(sizeMap.values()).sort((a, b) => compareSizes(a.value, b.value)),
+    colors: Array.from(colorMap.values()).sort((a, b) => a.value.localeCompare(b.value)),
   };
 }
 

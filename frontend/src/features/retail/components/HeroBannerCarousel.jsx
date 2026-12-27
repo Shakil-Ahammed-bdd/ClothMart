@@ -68,9 +68,10 @@ export default function HeroBannerCarousel({
       aria-label="Homepage banner carousel"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
-      className="w-full bg-white m-0 p-0"
+      className="w-full bg-white m-0"
     >
-      <div className="relative w-full overflow-hidden rounded-b-2xl sm:rounded-b-3xl bg-white">
+      <div className="container-page pt-2 sm:pt-3">
+        <div className="relative w-full overflow-hidden rounded-xl sm:rounded-2xl bg-white">
         {/* Layered slide stage: outgoing slide stays pinned underneath while incoming slide rolls over it */}
         <div className="relative w-full overflow-hidden">
           {activeBanners.map((banner, idx) => {
@@ -128,9 +129,9 @@ export default function HeroBannerCarousel({
                   <div className="absolute inset-0 flex items-center justify-center px-4 sm:px-6 py-3 text-center pointer-events-none">
                     <div className="max-w-3xl text-white pointer-events-auto">
                       {banner.title && (
-                        <h1 className="text-base sm:text-3xl lg:text-5xl font-black tracking-tight leading-tight">
+                        <h2 className="text-base sm:text-3xl lg:text-5xl font-black tracking-tight leading-tight">
                           {banner.title}
-                        </h1>
+                        </h2>
                       )}
                       {banner.subtitle && (
                         <p className="mt-1.5 sm:mt-2 text-[11px] sm:text-base text-white/95 max-w-2xl mx-auto leading-relaxed line-clamp-2 sm:line-clamp-none">
@@ -190,6 +191,7 @@ export default function HeroBannerCarousel({
             ))}
           </div>
         )}
+        </div>
       </div>
     </section>
   );

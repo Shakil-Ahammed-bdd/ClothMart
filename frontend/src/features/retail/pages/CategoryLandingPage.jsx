@@ -164,7 +164,24 @@ export default function CategoryLandingPage() {
   };
 
   if (catLoading) {
-    return <Loader message="Loading category collection..." />;
+    return (
+      <div className="bg-gray-50 min-h-screen py-8" aria-busy="true" aria-label="Loading category collection">
+        <div className="container-page space-y-6 animate-pulse">
+          <div className="h-7 w-56 bg-gray-200 rounded-lg" />
+          <div className="h-4 w-80 max-w-full bg-gray-200 rounded" />
+          <div className="h-44 sm:h-56 w-full bg-gray-200 rounded-2xl" />
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div key={i} className="space-y-2.5">
+                <div className="aspect-[3/4] w-full bg-gray-200 rounded-lg" />
+                <div className="h-3.5 w-3/4 bg-gray-200 rounded" />
+                <div className="h-3.5 w-1/3 bg-gray-200 rounded" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (catError || !category) {

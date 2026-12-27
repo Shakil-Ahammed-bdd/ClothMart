@@ -55,6 +55,7 @@ const ForgotPasswordPage = lazy(() => import('../pages/auth/ForgotPasswordPage.j
 const VerifyOtpPage = lazy(() => import('../pages/auth/VerifyOtpPage.jsx'));
 const ResetPasswordPage = lazy(() => import('../pages/auth/ResetPasswordPage.jsx'));
 const UnauthorizedPage = lazy(() => import('../pages/public/UnauthorizedPage.jsx'));
+const NotFoundPage = lazy(() => import('../pages/public/NotFoundPage.jsx'));
 
 // Lazy-loaded Admin Suite (never downloaded by public shoppers)
 const DashboardOverview = lazy(() => import('../features/admin/pages/DashboardOverview.jsx'));
@@ -334,8 +335,10 @@ export default function AppRoutes() {
           <Route path="settings" element={<AdminSettingsPage />} />
         </Route>
 
-        {/* ── 404 Fallback ── */}
-        <Route path="*" element={<Navigate to="/" replace />} />
+        {/* ── 404 Not Found Page ── */}
+        <Route element={<PublicLayout />}>
+          <Route path="*" element={<NotFoundPage />} />
+        </Route>
       </Routes>
     </Suspense>
   );

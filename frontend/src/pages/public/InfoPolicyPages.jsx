@@ -52,13 +52,13 @@ function PolicyLayout({ slug, title, subtitle, children }) {
 function useStoreConfig() {
   const [cfg, setCfg] = useState({
     storeName: 'ClothMart Bangladesh',
-    supportEmail: 'support@clothmart.com.bd',
-    supportPhone: '+880 1700-112233',
-    officeAddress: 'House 42, Road 11, Banani, Dhaka-1213, Bangladesh',
-    deliveryChargeInsideDhaka: 60,
+    supportEmail: 'clothmartshopping@gmail.com',
+    supportPhone: '01516520790',
+    officeAddress: 'Dhaka, Bangladesh',
+    deliveryChargeInsideDhaka: 70,
     deliveryChargeOutsideDhaka: 120,
     freeShippingThreshold: 1500,
-    wholesaleDeliveryFee: 150,
+    wholesaleDeliveryFee: 120,
     returnWindowDays: 7,
   });
   useEffect(() => {

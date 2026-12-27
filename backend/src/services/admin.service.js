@@ -120,7 +120,7 @@ const fallbackOrders = [
 
 const DEFAULT_STORE_SETTINGS = {
   storeName: 'ClothMart Bangladesh',
-  supportEmail: 'support@clothmart.com.bd',
+  supportEmail: 'clothmartshopping@gmail.com',
   supportPhone: '+880 1700-112233',
   officeAddress: 'House 42, Road 11, Banani, Dhaka-1213, Bangladesh',
   currency: 'BDT (৳)',

@@ -71,6 +71,11 @@ export default function RetailShopPage() {
   const [modalQty, setModalQty] = useState(1);
   const [modalAddedNotice, setModalAddedNotice] = useState(false);
 
+  // Update homepage SEO title
+  useEffect(() => {
+    document.title = 'ClothMart – Online Kids Clothing Store | Retail & Wholesale';
+  }, []);
+
   // 1. Fetch Categories, Storefront Config & Showcase Products (skip if cache is fresh)
   useEffect(() => {
     const isFresh = hasWarmCache && Date.now() - retailHomeCache.ts < RETAIL_CACHE_TTL_MS;
@@ -317,9 +322,38 @@ export default function RetailShopPage() {
         onExploreSale={() => navigate('/shop?onSale=true')}
       />
 
-      {/* ── Featured Categories & Curated Collections ── */}
-      {showcaseProducts.length > 0 && (
-        <div className="container-page pt-8 space-y-4">
+      {/* ── Primary Homepage H1 (SEO + Store Identity) ── */}
+      <div className="container-page pt-5 pb-1">
+        <h1 className="text-lg sm:text-2xl font-black text-gray-900 tracking-tight">
+          Shop Quality Kids&apos; Clothing Online at ClothMart
+        </h1>
+      </div>
+
+      {/* ── Featured Categories & Curated Collections (with instant skeleton) ── */}
+      {showcaseProducts.length === 0 && loading ? (
+        <div className="container-page pt-4 space-y-6" aria-busy="true" aria-label="Loading homepage collections">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3.5">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="bg-white border border-gray-200 rounded-2xl overflow-hidden animate-pulse">
+                <div className="aspect-[4/3] bg-gray-200" />
+                <div className="p-3">
+                  <div className="h-3.5 w-2/3 bg-gray-200 rounded" />
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="animate-pulse space-y-2.5">
+                <div className="aspect-[3/4] bg-gray-200 rounded-lg" />
+                <div className="h-3.5 w-3/4 bg-gray-200 rounded" />
+                <div className="h-3.5 w-1/3 bg-gray-200 rounded" />
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : showcaseProducts.length > 0 ? (
+        <div className="container-page pt-4 space-y-4">
           {/* Featured Categories Grid */}
           <section className="pb-4">
             <div className="flex items-end justify-between mb-5">
@@ -429,7 +463,7 @@ export default function RetailShopPage() {
             onQuickView={handleOpenQuickView}
           />
         </div>
-      )}
+      ) : null}
 
       {/* ── Quick View / Product Details Modal ── */}
       <Modal

@@ -31,8 +31,19 @@ const slugify = (text) =>
     .replace(/[^\w-]+/g, '')
     .replace(/--+/g, '-');
 
+const formatCategoryDisplayName = (name = '') => {
+  const trimmed = String(name || '').trim();
+  if (!trimmed) return trimmed;
+  // Capitalize first letter of each word only if the entire string is lowercase
+  if (trimmed === trimmed.toLowerCase()) {
+    return trimmed.replace(/\b([a-z])/g, (m) => m.toUpperCase());
+  }
+  return trimmed;
+};
+
 /**
  * Get all active categories with product count (Public Storefront)
+ * Hides categories with 0 active retail-visible products without deleting/disabling them.
  */
 export const getAllCategories = async () => {
   try {
@@ -66,29 +77,31 @@ export const getAllCategories = async () => {
       },
     });
 
-    return categories.map((cat) => ({
-      id: cat.id,
-      name: cat.name,
-      slug: cat.slug,
-      heading: cat.heading,
-      subtitle: cat.subtitle,
-      description: cat.description,
-      imageUrl: cat.imageUrl,
-      bannerUrl: cat.bannerUrl,
-      mobileBannerUrl: cat.mobileBannerUrl,
-      bannerAlt: cat.bannerAlt,
-      showBanner: cat.showBanner,
-      showDescription: cat.showDescription,
-      isFeatured: cat.isFeatured,
-      showInNav: cat.showInNav,
-      showOnRetail: cat.showOnRetail,
-      showOnWholesale: cat.showOnWholesale,
-      seoTitle: cat.seoTitle,
-      seoDescription: cat.seoDescription,
-      seoKeywords: cat.seoKeywords,
-      sortOrder: cat.sortOrder,
-      productCount: cat._count?.products || 0,
-    }));
+    return categories
+      .map((cat) => ({
+        id: cat.id,
+        name: formatCategoryDisplayName(cat.name),
+        slug: cat.slug,
+        heading: cat.heading,
+        subtitle: cat.subtitle,
+        description: cat.description,
+        imageUrl: cat.imageUrl,
+        bannerUrl: cat.bannerUrl,
+        mobileBannerUrl: cat.mobileBannerUrl,
+        bannerAlt: cat.bannerAlt,
+        showBanner: cat.showBanner,
+        showDescription: cat.showDescription,
+        isFeatured: cat.isFeatured,
+        showInNav: cat.showInNav,
+        showOnRetail: cat.showOnRetail,
+        showOnWholesale: cat.showOnWholesale,
+        seoTitle: cat.seoTitle,
+        seoDescription: cat.seoDescription,
+        seoKeywords: cat.seoKeywords,
+        sortOrder: cat.sortOrder,
+        productCount: cat._count?.products || 0,
+      }))
+      .filter((cat) => cat.productCount > 0);
   } catch (error) {
     return fallbackCategoriesList.filter((c) => c.isActive !== false && c.showOnRetail !== false);
   }

@@ -127,7 +127,7 @@ export default function Footer() {
             <div className="space-y-1.5 text-xs text-gray-400">
               <p className="flex items-center gap-2"><MapPin size={14} className="text-primary-500 shrink-0" /> <span>Dhaka, Bangladesh</span></p>
               <p className="flex items-center gap-2"><Phone size={14} className="text-primary-500 shrink-0" /> <a href="tel:01516520790" className="hover:text-primary-400 transition-colors">01516520790</a></p>
-              <p className="flex items-center gap-2 break-all"><Mail size={14} className="text-primary-500 shrink-0" /> <span>support@clothmart.com</span></p>
+              <p className="flex items-center gap-2 break-all"><Mail size={14} className="text-primary-500 shrink-0" /> <a href="mailto:clothmartshopping@gmail.com" className="hover:text-primary-400 transition-colors">clothmartshopping@gmail.com</a></p>
             </div>
           </div>
 
@@ -195,22 +195,32 @@ export default function Footer() {
           <div className="min-w-0">
             <h5 className="text-sm font-semibold text-white mb-3">Newsletter</h5>
             <p className="text-xs text-gray-400 mb-3">Get new arrivals and seasonal offer updates from ClothMart.</p>
-            <form onSubmit={handleSubscribe} className="flex gap-2">
-              <input
-                type="email"
-                required
-                value={newsletterEmail}
-                onChange={(e) => setNewsletterEmail(e.target.value)}
-                placeholder="Enter your email"
-                className="flex-1 min-w-0 px-3 py-2 text-xs rounded-lg bg-gray-800 border border-gray-700 text-white placeholder-gray-500 focus:outline-none focus:border-primary-500"
-              />
-              <button
-                type="submit"
-                disabled={nlLoading}
-                className="px-3 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold inline-flex items-center gap-1 disabled:opacity-50 shrink-0"
+            <form onSubmit={handleSubscribe} className="space-y-2">
+              <label
+                htmlFor="footer-newsletter-email"
+                className="block text-[11px] font-medium text-gray-300"
               >
-                <Send size={13} />
-              </button>
+                Email address
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="footer-newsletter-email"
+                  type="email"
+                  required
+                  value={newsletterEmail}
+                  onChange={(e) => setNewsletterEmail(e.target.value)}
+                  placeholder="Enter your email"
+                  className="flex-1 min-w-0 px-3 py-2 text-xs rounded-lg bg-gray-800 border border-gray-700 text-white placeholder-gray-500 focus:outline-none focus:border-primary-500"
+                />
+                <button
+                  type="submit"
+                  disabled={nlLoading}
+                  aria-label="Subscribe to newsletter"
+                  className="px-3 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold inline-flex items-center gap-1 disabled:opacity-50 shrink-0"
+                >
+                  <Send size={13} />
+                </button>
+              </div>
             </form>
             {nlMsg && <p className="text-[11px] text-emerald-400 mt-2">{nlMsg}</p>}
             {nlErr && <p className="text-[11px] text-red-400 mt-2">{nlErr}</p>}

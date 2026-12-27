@@ -300,7 +300,7 @@ export async function downloadOrderReceipt({ order, snapshot = null }) {
   doc.setFontSize(8.5);
   doc.setTextColor(107, 114, 128);
   doc.text(
-    'Thank you for shopping with ClothMart!  |  Support: 01516520790  |  support@clothmart.com',
+    'Thank you for shopping with ClothMart!  |  Support: 01516520790  |  clothmartshopping@gmail.com',
     pageWidth / 2,
     footerY,
     { align: 'center' }

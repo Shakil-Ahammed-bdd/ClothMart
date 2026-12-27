@@ -68,7 +68,9 @@ export const createWholesaleCategoriesHandler = (categoryModel = prisma.category
     });
     return sendSuccess(
       res,
-      categories.map(toWholesaleCategory),
+      categories
+        .map(toWholesaleCategory)
+        .filter((cat) => cat.productCount > 0),
       'Wholesale categories retrieved'
     );
   } catch (err) {
