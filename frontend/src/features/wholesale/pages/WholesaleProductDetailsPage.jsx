@@ -90,6 +90,7 @@ export default function WholesaleProductDetailsPage() {
 
   const [product, setProduct] = useState(null);
   const [relatedProducts, setRelatedProducts] = useState([]);
+  const [moreLotsPage, setMoreLotsPage] = useState(0);
   const [loadingRelated, setLoadingRelated] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -111,31 +112,60 @@ export default function WholesaleProductDetailsPage() {
     let cancelled = false;
 
     async function loadRelated(currentProduct) {
-      try {
-        setLoadingRelated(true);
-        const relatedRes = await wholesaleService.getWholesaleProducts({
-          categoryId: currentProduct.categoryId,
-          limit: 9,
-        });
-        if (cancelled) return;
-        const raw = relatedRes.data?.products || [];
+      const dedupeAndSort = (candidates) => {
         const seen = new Set();
-        const filtered = [];
-        for (const item of raw) {
-          if (!item || item.id === currentProduct.id || item.slug === currentProduct.slug) continue;
+        const result = [];
+        for (const item of candidates) {
+          if (!item || !item.id) continue;
+          if (item.id === currentProduct.id || item.slug === currentProduct.slug) continue;
           if (seen.has(item.id)) continue;
           if (item.isActive === false) continue;
           seen.add(item.id);
-          filtered.push(item);
+          result.push(item);
         }
-        filtered.sort((a, b) => {
+        result.sort((a, b) => {
           const aSame = a.categoryId === currentProduct.categoryId ? 1 : 0;
           const bSame = b.categoryId === currentProduct.categoryId ? 1 : 0;
           return bSame - aSame;
         });
-        setRelatedProducts(filtered.slice(0, 8));
+        return result.slice(0, 8);
+      };
+
+      const backendRelated = Array.isArray(currentProduct.relatedProducts)
+        ? currentProduct.relatedProducts
+        : [];
+
+      try {
+        setLoadingRelated(true);
+        const sameCategoryRes = currentProduct.categoryId
+          ? await wholesaleService.getWholesaleProducts({
+              categoryId: currentProduct.categoryId,
+              limit: 12,
+            })
+          : { data: { products: [] } };
+        const sameCategory = sameCategoryRes.data?.products || [];
+        let merged = dedupeAndSort([...backendRelated, ...sameCategory]);
+
+        // If the category has fewer than 8 other wholesale lots, fill with other active wholesale lots
+        if (merged.length < 8) {
+          try {
+            const fallbackRes = await wholesaleService.getWholesaleProducts({ limit: 12 });
+            const fallback = fallbackRes.data?.products || [];
+            merged = dedupeAndSort([...backendRelated, ...sameCategory, ...fallback]);
+          } catch {
+            // Keep same-category results if fallback fetch fails
+          }
+        }
+
+        if (!cancelled) {
+          setRelatedProducts(merged);
+          setMoreLotsPage(0);
+        }
       } catch {
-        // ignore related load errors
+        if (!cancelled) {
+          setRelatedProducts(dedupeAndSort(backendRelated));
+          setMoreLotsPage(0);
+        }
       } finally {
         if (!cancelled) setLoadingRelated(false);
       }
@@ -146,6 +176,7 @@ export default function WholesaleProductDetailsPage() {
         setLoading(true);
         setError('');
         setRelatedProducts([]);
+        setMoreLotsPage(0);
         const res = await wholesaleService.getWholesaleProductBySlug(slug);
         if (cancelled) return;
         const data = res.data;
@@ -213,8 +244,16 @@ export default function WholesaleProductDetailsPage() {
     variants.find((v) => v.size === selectedSize) ||
     variants[0];
 
-  const currentStock = Number(activeVariant?.stock) || 0;
-  const isOutOfStock = !activeVariant || currentStock < moq;
+  const isPreOrder = Boolean(product.isPreOrder);
+  const preOrderOpen = isPreOrder && Boolean(product.preOrderOpen);
+  const currentStock = isPreOrder
+    ? (product.preOrderRemaining !== null && product.preOrderRemaining !== undefined
+        ? Number(product.preOrderRemaining)
+        : 9999)
+    : Number(activeVariant?.stock) || 0;
+  const isOutOfStock = isPreOrder
+    ? !activeVariant || !preOrderOpen || currentStock < moq
+    : !activeVariant || currentStock < moq;
   const wishlisted = isWishlisted(product.id);
 
   const hasDiscount =
@@ -267,7 +306,10 @@ export default function WholesaleProductDetailsPage() {
         retailPrice: product.retailPrice,
         moq,
         quantity: bulkQty,
-        stock: activeVariant.stock,
+        stock: currentStock,
+        isPreOrder,
+        preOrderExpectedArrival: product.preOrderExpectedArrival || null,
+        preOrderEstimatedDelivery: product.preOrderEstimatedDelivery || null,
         imageUrl: getProductImageUrl(product.images),
       });
       return true;
@@ -323,72 +365,74 @@ export default function WholesaleProductDetailsPage() {
           <span className="text-gray-900 font-semibold truncate max-w-xs">{product.name}</span>
         </nav>
 
-        {/* ── Main 3-Column Wholesale Product Section ── */}
+        {/* ── Main PDP Layout: Left/Middle Unified Card (9 cols) + Right More Lots (3 cols) ── */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* LEFT COLUMN (5 cols): Gallery + Thumbnails + Fullscreen Zoom */}
-          <div className="lg:col-span-5 bg-white rounded-2xl border border-gray-200 p-4 shadow-sm">
-            <div
-              className="relative aspect-square rounded-xl overflow-hidden bg-gray-100 cursor-zoom-in group"
-              onClick={() => setZoomOpen(true)}
-            >
-              <img
-                src={activeImgUrl}
-                onError={(e) => { e.currentTarget.src = PRODUCT_IMAGE_PLACEHOLDER; }}
-                alt={product.name}
-                className="w-full h-full object-contain object-center transition-transform duration-300 group-hover:scale-105"
-              />
+          <div className="lg:col-span-9 bg-white border border-gray-200 rounded-2xl p-4 sm:p-6 shadow-sm">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-6 lg:gap-8 items-start">
+              {/* LEFT: Product Gallery */}
+              <div className="md:col-span-6">
+                <div
+                  className="relative aspect-square rounded-xl overflow-hidden bg-gray-50 border border-gray-100 cursor-zoom-in group"
+                  onClick={() => setZoomOpen(true)}
+                >
+                  <img
+                    src={activeImgUrl}
+                    onError={(e) => { e.currentTarget.src = PRODUCT_IMAGE_PLACEHOLDER; }}
+                    alt={product.name}
+                    className="w-full h-full object-contain object-center transition-transform duration-300 group-hover:scale-105"
+                  />
 
-              {/* Top-left MOQ & Discount Pills */}
-              <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
-                <span className="inline-flex items-center gap-1 bg-gray-900/90 text-white text-[11px] font-bold px-2.5 py-1 rounded-lg shadow">
-                  <Tag size={12} /> MOQ: {moq} units
-                </span>
-                {hasDiscount && (
-                  <span className="bg-primary-600 text-white text-[11px] font-bold px-2.5 py-1 rounded-lg shadow">
-                    -{Math.round(Number(product.wholesaleDiscountPct))}% OFF
-                  </span>
+                  {/* Top-left MOQ & Discount Pills */}
+                  <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
+                    <span className="inline-flex items-center gap-1 bg-gray-900/90 text-white text-[11px] font-bold px-2.5 py-1 rounded-lg shadow">
+                      <Tag size={12} /> MOQ: {moq} units
+                    </span>
+                    {hasDiscount && (
+                      <span className="bg-primary-600 text-white text-[11px] font-bold px-2.5 py-1 rounded-lg shadow">
+                        -{Math.round(Number(product.wholesaleDiscountPct))}% OFF
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Zoom Trigger */}
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); setZoomOpen(true); }}
+                    aria-label="Zoom product image"
+                    className="absolute bottom-3 right-3 bg-white/95 hover:bg-white text-gray-700 p-2 rounded-lg shadow-sm border border-gray-200 transition"
+                  >
+                    <Maximize2 size={14} />
+                  </button>
+                </div>
+
+                {/* Thumbnail Strip */}
+                {gallery.length > 1 && (
+                  <div className="flex gap-2 mt-3 overflow-x-auto pb-1">
+                    {gallery.map((img, idx) => (
+                      <button
+                        key={img.id || idx}
+                        type="button"
+                        onClick={() => setActiveImgIdx(idx)}
+                        className={`w-16 h-16 rounded-lg overflow-hidden border-2 shrink-0 transition ${
+                          activeImgIdx === idx
+                            ? 'border-primary-600'
+                            : 'border-gray-200 hover:border-gray-400'
+                        }`}
+                      >
+                        <img
+                          src={img.url || PRODUCT_IMAGE_PLACEHOLDER}
+                          onError={(e) => { e.currentTarget.src = PRODUCT_IMAGE_PLACEHOLDER; }}
+                          alt={`${product.name} ${idx + 1}`}
+                          className="w-full h-full object-cover"
+                        />
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
 
-              {/* Zoom Trigger */}
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); setZoomOpen(true); }}
-                aria-label="Zoom product image"
-                className="absolute bottom-3 right-3 bg-white/90 hover:bg-white text-gray-800 p-2 rounded-xl shadow-md transition"
-              >
-                <Maximize2 size={16} />
-              </button>
-            </div>
-
-            {/* Thumbnail Strip */}
-            {gallery.length > 1 && (
-              <div className="grid grid-cols-5 gap-2.5 mt-3">
-                {gallery.map((img, idx) => (
-                  <button
-                    key={img.id || idx}
-                    type="button"
-                    onClick={() => setActiveImgIdx(idx)}
-                    className={`aspect-square rounded-lg overflow-hidden border-2 transition ${
-                      activeImgIdx === idx
-                        ? 'border-primary-600 ring-2 ring-primary-100'
-                        : 'border-gray-200 hover:border-gray-400'
-                    }`}
-                  >
-                    <img
-                      src={img.url || PRODUCT_IMAGE_PLACEHOLDER}
-                      onError={(e) => { e.currentTarget.src = PRODUCT_IMAGE_PLACEHOLDER; }}
-                      alt={`${product.name} ${idx + 1}`}
-                      className="w-full h-full object-cover"
-                    />
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* MIDDLE COLUMN (5 cols): Wholesale Pricing, MOQ, Variants, Bulk Qty, Actions */}
-          <div className="lg:col-span-5 bg-white rounded-2xl border border-gray-200 p-6 shadow-sm space-y-5">
+              {/* RIGHT: Wholesale Pricing, MOQ, Variants, Bulk Qty, Actions */}
+              <div className="md:col-span-6 space-y-5">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="flex flex-wrap items-center gap-2 mb-1.5">
@@ -411,7 +455,7 @@ export default function WholesaleProductDetailsPage() {
 
               <button
                 type="button"
-                onClick={() => toggleWishlist(product.id)}
+                onClick={() => toggleWishlist(product.id, product)}
                 aria-label={wishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
                 className={`p-2.5 rounded-full border transition shrink-0 ${
                   wishlisted
@@ -537,14 +581,47 @@ export default function WholesaleProductDetailsPage() {
                 </span>
                 <span
                   className={`font-bold ${
-                    isOutOfStock ? 'text-red-600' : 'text-emerald-600'
+                    product.isPreOrder
+                      ? product.preOrderOpen
+                        ? 'text-amber-700'
+                        : 'text-red-600'
+                      : isOutOfStock
+                      ? 'text-red-600'
+                      : 'text-emerald-600'
                   }`}
                 >
-                  {isOutOfStock
+                  {product.isPreOrder
+                    ? product.preOrderOpen
+                      ? product.preOrderRemaining !== null
+                        ? `Pre-Order Open • ${product.preOrderRemaining} remaining`
+                        : 'Pre-Order Open'
+                      : 'Pre-Order Closed'
+                    : isOutOfStock
                     ? `Stock (${currentStock}) < MOQ (${moq})`
                     : `${currentStock} units ready in stock`}
                 </span>
               </div>
+
+              {product.isPreOrder && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-1">
+                  <div className="flex items-center gap-2 font-black uppercase tracking-wide text-amber-800">
+                    <span className="px-2 py-0.5 rounded bg-amber-500 text-white text-[10px]">PRE-ORDER</span>
+                    Wholesale Advance Order
+                  </div>
+                  {product.preOrderExpectedArrival && (
+                    <p>Expected Arrival: <strong>{new Date(product.preOrderExpectedArrival).toLocaleDateString()}</strong></p>
+                  )}
+                  {product.preOrderEstimatedDelivery && (
+                    <p>Estimated Delivery: <strong>{product.preOrderEstimatedDelivery}</strong></p>
+                  )}
+                  {product.preOrderDescription && (
+                    <p className="text-amber-900">{product.preOrderDescription}</p>
+                  )}
+                  <p className="text-[11px] text-amber-800">
+                    Advance bulk order (MOQ: {moq} units) placed via Cash on Delivery. Dispatched once inventory arrives.
+                  </p>
+                </div>
+              )}
 
               <BulkQuantitySelector
                 value={bulkQty}
@@ -584,7 +661,7 @@ export default function WholesaleProductDetailsPage() {
                   </>
                 ) : (
                   <>
-                    <ShoppingCart size={17} /> Add Lot to Cart
+                    <ShoppingCart size={17} /> {product.isPreOrder ? 'Pre-Order Now' : 'Add Lot to Cart'}
                   </>
                 )}
               </button>
@@ -636,49 +713,100 @@ export default function WholesaleProductDetailsPage() {
                 <span className="font-semibold block">MOQ Verified</span>
               </div>
             </div>
+              </div>
+            </div>
           </div>
 
-          {/* RIGHT COLUMN (2 cols): More Wholesale Lots */}
-          <aside className="lg:col-span-2 bg-white rounded-2xl border border-gray-200 p-4 shadow-sm">
+          {/* RIGHT COLUMN (3 cols): More Wholesale Lots */}
+          <aside className="lg:col-span-3 bg-white rounded-2xl border border-gray-200 p-4 shadow-sm h-fit">
             <div className="flex items-center justify-between mb-3 pb-2 border-b border-gray-100">
               <h3 className="text-xs font-black uppercase tracking-wider text-gray-900">
                 More Lots
               </h3>
-              <Link
-                to="/wholesale/shop"
-                className="text-[11px] font-bold text-primary-600 hover:underline"
-              >
-                View All
-              </Link>
+              {relatedProducts.length > 4 ? (
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setMoreLotsPage((p) => Math.max(0, p - 1))}
+                    disabled={moreLotsPage === 0}
+                    aria-label="Previous more lots"
+                    className="p-1 rounded border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40"
+                  >
+                    <ChevronLeft size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMoreLotsPage((p) =>
+                        (p + 1) * 4 < relatedProducts.length ? p + 1 : p
+                      )
+                    }
+                    disabled={(moreLotsPage + 1) * 4 >= relatedProducts.length}
+                    aria-label="Next more lots"
+                    className="p-1 rounded border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40"
+                  >
+                    <ChevronRight size={14} />
+                  </button>
+                </div>
+              ) : (
+                <Link
+                  to="/wholesale/shop"
+                  className="text-[11px] font-bold text-primary-600 hover:underline"
+                >
+                  View All
+                </Link>
+              )}
             </div>
-            {relatedProducts.length === 0 ? (
-              <p className="text-xs text-gray-400">No additional wholesale lots in this category.</p>
+            {loadingRelated && relatedProducts.length === 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="flex items-center gap-3 p-2 rounded-xl border border-gray-100 animate-pulse">
+                    <div className="w-16 h-16 rounded-lg bg-gray-200 shrink-0" />
+                    <div className="flex-1 space-y-1.5">
+                      <div className="h-3 w-4/5 bg-gray-200 rounded" />
+                      <div className="h-3 w-1/2 bg-gray-200 rounded" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : relatedProducts.length === 0 ? (
+              <p className="text-xs text-gray-500">Explore more wholesale lots in our B2B store.</p>
             ) : (
-              <div className="grid grid-cols-2 lg:grid-cols-1 gap-3">
-                {relatedProducts.slice(0, 4).map((rel) => {
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3">
+                {relatedProducts.slice(moreLotsPage * 4, moreLotsPage * 4 + 4).map((rel) => {
                   const relImg = getProductDisplayImageUrl(rel.images);
+                  const relHasDisc =
+                    Number(rel.wholesaleDiscountPct) > 0 &&
+                    Number(rel.basePrice) > Number(rel.wholesalePrice);
                   return (
                     <Link
                       key={rel.id}
                       to={`/shop/wholesale/${rel.slug}`}
-                      className="group flex lg:flex-col gap-2.5 p-2 rounded-xl border border-gray-100 hover:border-primary-300 transition"
+                      className="flex items-center gap-3 p-2 rounded-xl border border-gray-100 hover:border-primary-300 hover:bg-primary-50/20 transition group"
                     >
-                      <div className="w-16 h-16 lg:w-full lg:aspect-square rounded-lg overflow-hidden bg-gray-50 shrink-0">
-                        <img
-                          src={relImg}
-                          onError={(e) => { e.currentTarget.src = PRODUCT_IMAGE_PLACEHOLDER; }}
-                          alt={rel.name}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        />
-                      </div>
+                      <img
+                        src={relImg}
+                        onError={(e) => { e.currentTarget.src = PRODUCT_IMAGE_PLACEHOLDER; }}
+                        alt={rel.name}
+                        className="w-16 h-16 rounded-lg object-cover shrink-0 bg-gray-100"
+                        loading="lazy"
+                        decoding="async"
+                      />
                       <div className="min-w-0">
-                        <p className="text-xs font-bold text-gray-800 group-hover:text-primary-600 line-clamp-1">
+                        <p className="text-xs font-semibold text-gray-900 group-hover:text-primary-600 line-clamp-2">
                           {rel.name}
                         </p>
-                        <p className="text-xs font-black text-primary-600 mt-0.5">
-                          {formatPrice(rel.wholesalePrice)}
-                        </p>
-                        <p className="text-[10px] font-semibold text-gray-400">
+                        <div className="flex items-baseline gap-1.5 mt-1 flex-wrap">
+                          <span className="text-xs font-bold text-primary-600">
+                            {formatPrice(rel.wholesalePrice)}
+                          </span>
+                          {relHasDisc && (
+                            <span className="text-[10px] text-gray-400 line-through">
+                              {formatPrice(rel.basePrice)}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10px] font-semibold text-gray-400 mt-0.5">
                           MOQ: {rel.moq || 1} units
                         </p>
                       </div>
@@ -765,7 +893,14 @@ export default function WholesaleProductDetailsPage() {
               </div>
             )}
 
-            {activeTab === 'reviews' && <ProductReviewsSection productId={product.id} />}
+            {activeTab === 'reviews' && (
+              <ProductReviewsSection
+                productId={product.id}
+                productName={product.name}
+                variants={variants}
+                embedded
+              />
+            )}
           </div>
         </section>
 
@@ -785,7 +920,11 @@ export default function WholesaleProductDetailsPage() {
                 </h2>
               </div>
               <Link
-                to="/wholesale/shop"
+                to={
+                  product.category?.slug
+                    ? `/wholesale/shop?category=${product.category.slug}`
+                    : '/wholesale/shop'
+                }
                 className="text-xs font-bold text-primary-600 hover:underline whitespace-nowrap"
               >
                 Explore All Lots →

@@ -1,5 +1,5 @@
 // frontend/src/context/WishlistContext.jsx
-import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useAuth } from './AuthContext.jsx';
 import * as storefrontService from '../services/storefrontService.js';
 
@@ -18,6 +18,14 @@ export function WishlistProvider({ children }) {
   });
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [wishlistError, setWishlistError] = useState('');
+
+  // Keep latest items & in-flight guard in refs so rapid clicks never duplicate requests
+  const itemsRef = useRef(items);
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
+  const inFlightRef = useRef(new Set());
 
   useEffect(() => {
     try {
@@ -26,6 +34,8 @@ export function WishlistProvider({ children }) {
       // ignore
     }
   }, [guestIds]);
+
+  const clearWishlistError = useCallback(() => setWishlistError(''), []);
 
   const refreshWishlist = useCallback(async () => {
     if (!isAuthenticated) {
@@ -65,50 +75,98 @@ export function WishlistProvider({ children }) {
       }
     } else {
       setItems([]);
+      setWishlistError('');
     }
   }, [isAuthenticated, refreshWishlist]);
 
+  // Fast O(1) lookup set instead of O(n) .some() on every product card render
+  const wishlistedIdSet = useMemo(() => {
+    if (isAuthenticated) return new Set(items.map((i) => Number(i.id)));
+    return new Set(guestIds.map((id) => Number(id)));
+  }, [isAuthenticated, items, guestIds]);
+
   const isWishlisted = useCallback(
-    (productId) => {
-      const pid = Number(productId);
-      if (isAuthenticated) return items.some((i) => i.id === pid);
-      return guestIds.includes(pid);
-    },
-    [isAuthenticated, items, guestIds]
+    (productId) => wishlistedIdSet.has(Number(productId)),
+    [wishlistedIdSet]
   );
 
-  const toggleWishlist = async (productId) => {
-    const pid = Number(productId);
-    if (!isAuthenticated) {
-      setGuestIds((prev) => (prev.includes(pid) ? prev.filter((id) => id !== pid) : [...prev, pid]));
-      return;
-    }
-    if (items.some((i) => i.id === pid)) {
-      setItems((prev) => prev.filter((i) => i.id !== pid));
-      await storefrontService.removeWishlistItem(pid);
-    } else {
-      await storefrontService.addWishlistItem(pid);
-      await refreshWishlist();
-    }
-  };
+  const toggleWishlist = useCallback(
+    async (productId, productSnapshot = null) => {
+      const pid = Number(productId);
+      if (!Number.isFinite(pid) || pid <= 0) return;
+
+      if (!isAuthenticated) {
+        setGuestIds((prev) =>
+          prev.includes(pid) ? prev.filter((id) => id !== pid) : [...prev, pid]
+        );
+        return;
+      }
+
+      // Guard against duplicate requests from rapid repeated clicks
+      if (inFlightRef.current.has(pid)) return;
+      inFlightRef.current.add(pid);
+      setWishlistError('');
+
+      const previousItems = itemsRef.current;
+      const wasWishlisted = previousItems.some((i) => Number(i.id) === pid);
+
+      if (wasWishlisted) {
+        // Optimistic remove (instant UI update)
+        setItems((prev) => prev.filter((i) => Number(i.id) !== pid));
+        try {
+          await storefrontService.removeWishlistItem(pid);
+        } catch (err) {
+          // Roll back on failure
+          setItems(previousItems);
+          setWishlistError(err.response?.data?.message || 'Could not remove item from wishlist. Please try again.');
+        } finally {
+          inFlightRef.current.delete(pid);
+        }
+      } else {
+        // Optimistic add (instant UI update — zero wait for backend)
+        const optimisticItem = productSnapshot && Number(productSnapshot.id) === pid
+          ? { ...productSnapshot, addedAt: new Date().toISOString() }
+          : { id: pid, addedAt: new Date().toISOString(), _optimistic: true };
+        setItems((prev) => (prev.some((i) => Number(i.id) === pid) ? prev : [optimisticItem, ...prev]));
+
+        try {
+          const res = await storefrontService.addWishlistItem(pid);
+          const serverItem = res.data?.item;
+          if (serverItem && serverItem.id) {
+            setItems((prev) =>
+              prev.map((i) => (Number(i.id) === pid ? serverItem : i))
+            );
+          }
+        } catch (err) {
+          // Roll back on failure
+          setItems(previousItems);
+          setWishlistError(err.response?.data?.message || 'Could not add item to wishlist. Please try again.');
+        } finally {
+          inFlightRef.current.delete(pid);
+        }
+      }
+    },
+    [isAuthenticated]
+  );
 
   const count = isAuthenticated ? items.length : guestIds.length;
 
-  return (
-    <WishlistContext.Provider
-      value={{
-        items,
-        guestIds,
-        count,
-        loading,
-        isWishlisted,
-        toggleWishlist,
-        refreshWishlist,
-      }}
-    >
-      {children}
-    </WishlistContext.Provider>
+  const value = useMemo(
+    () => ({
+      items,
+      guestIds,
+      count,
+      loading,
+      wishlistError,
+      clearWishlistError,
+      isWishlisted,
+      toggleWishlist,
+      refreshWishlist,
+    }),
+    [items, guestIds, count, loading, wishlistError, clearWishlistError, isWishlisted, toggleWishlist, refreshWishlist]
   );
+
+  return <WishlistContext.Provider value={value}>{children}</WishlistContext.Provider>;
 }
 
 export function useWishlist() {

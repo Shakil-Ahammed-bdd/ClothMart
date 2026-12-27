@@ -122,6 +122,9 @@ export default function HeroBannerCarousel({
                 <img
                   src={banner.imageUrl}
                   alt={banner.title || `ClothMart promotional banner ${idx + 1}`}
+                  loading={idx === 0 ? 'eager' : 'lazy'}
+                  decoding={idx === 0 ? 'sync' : 'async'}
+                  fetchPriority={idx === 0 ? 'high' : 'auto'}
                   className="w-full h-auto max-h-[80vh] object-cover object-center block"
                 />
 

@@ -245,8 +245,16 @@ export default function RetailProductDetailsPage() {
   const availableSizes = [...new Set(variants.map((v) => v.size))];
   const availableColors = [...new Set(variants.map((v) => v.color))];
   const activeVariant = variants.find((v) => v.size === selectedSize && v.color === selectedColor);
-  const currentStock = activeVariant?.stock || 0;
-  const isOutOfStock = !activeVariant || currentStock <= 0;
+  const isPreOrder = Boolean(product.isPreOrder);
+  const preOrderOpen = isPreOrder && Boolean(product.preOrderOpen);
+  const currentStock = isPreOrder
+    ? (product.preOrderRemaining !== null && product.preOrderRemaining !== undefined
+        ? Number(product.preOrderRemaining)
+        : 9999)
+    : activeVariant?.stock || 0;
+  const isOutOfStock = isPreOrder
+    ? !activeVariant || !preOrderOpen || currentStock <= 0
+    : !activeVariant || currentStock <= 0;
   const wishlisted = isWishlisted(product.id);
 
   const retailDiscPct = Number(product.retailDiscountPct || 0);
@@ -275,7 +283,10 @@ export default function RetailProductDetailsPage() {
     color: activeVariant.color,
     price: product.retailPrice,
     quantity: qty,
-    stock: activeVariant.stock,
+    stock: currentStock,
+    isPreOrder,
+    preOrderExpectedArrival: product.preOrderExpectedArrival || null,
+    preOrderEstimatedDelivery: product.preOrderEstimatedDelivery || null,
     imageUrl: activeImage || '',
   });
 
@@ -590,10 +601,39 @@ export default function RetailProductDetailsPage() {
                       <Plus size={13} />
                     </button>
                   </div>
-                  <span className={`text-xs font-semibold ${isOutOfStock ? 'text-red-600' : 'text-emerald-700'}`}>
-                    {isOutOfStock ? 'Out of stock' : `${currentStock} in stock`}
+                  <span className={`text-xs font-semibold ${isOutOfStock ? 'text-red-600' : product.isPreOrder ? 'text-amber-700' : 'text-emerald-700'}`}>
+                    {product.isPreOrder
+                      ? product.preOrderOpen
+                        ? product.preOrderRemaining !== null
+                          ? `Pre-Order Open • ${product.preOrderRemaining} left`
+                          : 'Pre-Order Open'
+                        : 'Pre-Order Closed'
+                      : isOutOfStock
+                      ? 'Out of stock'
+                      : `${currentStock} in stock`}
                   </span>
                 </div>
+
+                {product.isPreOrder && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-1">
+                    <div className="flex items-center gap-2 font-black uppercase tracking-wide text-amber-800">
+                      <span className="px-2 py-0.5 rounded bg-amber-500 text-white text-[10px]">PRE-ORDER</span>
+                      Advance Order Notice
+                    </div>
+                    {product.preOrderExpectedArrival && (
+                      <p>Expected Arrival: <strong>{new Date(product.preOrderExpectedArrival).toLocaleDateString()}</strong></p>
+                    )}
+                    {product.preOrderEstimatedDelivery && (
+                      <p>Estimated Delivery: <strong>{product.preOrderEstimatedDelivery}</strong></p>
+                    )}
+                    {product.preOrderDescription && (
+                      <p className="text-amber-900">{product.preOrderDescription}</p>
+                    )}
+                    <p className="text-[11px] text-amber-800">
+                      This is an advance order placed with Cash on Delivery. Your item will be dispatched once stock arrives.
+                    </p>
+                  </div>
+                )}
 
                 {cartError && (
                   <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-medium flex items-center gap-2">
@@ -613,7 +653,7 @@ export default function RetailProductDetailsPage() {
                         : 'bg-primary-600 hover:bg-primary-700 text-white'
                     }`}
                   >
-                    {addedNotice ? <><Check size={15} /> Added To Cart</> : <><ShoppingCart size={15} /> Add To Cart</>}
+                    {addedNotice ? <><Check size={15} /> Added To Cart</> : product.isPreOrder ? <><ShoppingCart size={15} /> Pre-Order Now</> : <><ShoppingCart size={15} /> Add To Cart</>}
                   </button>
                   <button
                     type="button"
@@ -647,7 +687,7 @@ export default function RetailProductDetailsPage() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => toggleWishlist(product.id)}
+                    onClick={() => toggleWishlist(product.id, product)}
                     aria-label={wishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
                     className={`inline-flex items-center gap-1.5 border rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                       wishlisted
@@ -957,7 +997,12 @@ export default function RetailProductDetailsPage() {
 
             {/* TAB 3: CUSTOMER REVIEWS */}
             {activeTab === 'reviews' && (
-              <ProductReviewsSection productId={product.id} productName={product.name} embedded />
+              <ProductReviewsSection
+                productId={product.id}
+                productName={product.name}
+                variants={variants}
+                embedded
+              />
             )}
           </div>
         </section>

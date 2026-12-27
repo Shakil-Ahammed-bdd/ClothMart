@@ -94,15 +94,36 @@ export default function RetailShopPage() {
 
         if (catRes.status === 'fulfilled') setCategories(nextCats);
         if (cfgRes.status === 'fulfilled') setStoreCfg(nextCfg);
-        if (showRes.status === 'fulfilled') setShowcaseProducts(nextShowcase);
-
-        retailHomeCache = {
-          ...retailHomeCache,
-          ts: Date.now(),
-          categories: nextCats,
-          storeCfg: nextCfg,
-          showcaseProducts: nextShowcase,
-        };
+        if (showRes.status === 'fulfilled') {
+          setShowcaseProducts(nextShowcase);
+          const derivedDefault = nextShowcase.slice(0, 12);
+          const totalFromApi = showRes.value.data?.pagination?.total || nextShowcase.length;
+          const totalPagesFromApi = Math.max(1, Math.ceil(totalFromApi / 12));
+          if (!retailHomeCache.defaultProducts && derivedDefault.length > 0) {
+            setProducts(derivedDefault);
+            setTotalProducts(totalFromApi);
+            setTotalPages(totalPagesFromApi);
+            setLoading(false);
+          }
+          retailHomeCache = {
+            ...retailHomeCache,
+            ts: Date.now(),
+            categories: nextCats,
+            storeCfg: nextCfg,
+            showcaseProducts: nextShowcase,
+            defaultProducts: retailHomeCache.defaultProducts || derivedDefault,
+            defaultTotalProducts: totalFromApi,
+            defaultTotalPages: totalPagesFromApi,
+          };
+        } else {
+          retailHomeCache = {
+            ...retailHomeCache,
+            ts: Date.now(),
+            categories: nextCats,
+            storeCfg: nextCfg,
+            showcaseProducts: nextShowcase,
+          };
+        }
       } catch (err) {
         console.error('Failed to load initial storefront data', err);
       }
@@ -152,9 +173,9 @@ export default function RetailShopPage() {
     if (
       !force &&
       isDefaultQuery &&
-      retailHomeCache.defaultProducts &&
-      Date.now() - retailHomeCache.ts < RETAIL_CACHE_TTL_MS
+      (!retailHomeCache.defaultProducts || Date.now() - retailHomeCache.ts < RETAIL_CACHE_TTL_MS)
     ) {
+      // On initial default load, loadInitial() already fetches showcase products and derives defaultProducts
       return;
     }
 

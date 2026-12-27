@@ -14,7 +14,8 @@ export const getWishlist = async (req, res, next) => {
 
 export const addWishlistItem = async (req, res, next) => {
   try {
-    const item = await wishlistService.addToWishlist(req.user.id, req.body.productId);
+    const includeWholesale = req.user.role === 'WHOLESALE_CUSTOMER' || req.user.role === 'ADMIN';
+    const item = await wishlistService.addToWishlist(req.user.id, req.body.productId, includeWholesale);
     return sendSuccess(res, { item }, 'Added to wishlist', 201);
   } catch (err) {
     next(err);
@@ -23,7 +24,8 @@ export const addWishlistItem = async (req, res, next) => {
 
 export const mergeWishlist = async (req, res, next) => {
   try {
-    const items = await wishlistService.mergeWishlist(req.user.id, req.body.productIds || []);
+    const includeWholesale = req.user.role === 'WHOLESALE_CUSTOMER' || req.user.role === 'ADMIN';
+    const items = await wishlistService.mergeWishlist(req.user.id, req.body.productIds || [], includeWholesale);
     return sendSuccess(res, { items }, 'Wishlist synced');
   } catch (err) {
     next(err);

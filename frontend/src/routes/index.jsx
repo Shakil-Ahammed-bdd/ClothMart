@@ -54,7 +54,6 @@ const RegisterPage = lazy(() => import('../pages/auth/RegisterPage.jsx'));
 const ForgotPasswordPage = lazy(() => import('../pages/auth/ForgotPasswordPage.jsx'));
 const VerifyOtpPage = lazy(() => import('../pages/auth/VerifyOtpPage.jsx'));
 const ResetPasswordPage = lazy(() => import('../pages/auth/ResetPasswordPage.jsx'));
-const UnauthorizedPage = lazy(() => import('../pages/public/UnauthorizedPage.jsx'));
 const NotFoundPage = lazy(() => import('../pages/public/NotFoundPage.jsx'));
 
 // Lazy-loaded Admin Suite (never downloaded by public shoppers)
@@ -66,6 +65,7 @@ const InventoryPage = lazy(() => import('../features/admin/pages/InventoryPage.j
 const CustomersPage = lazy(() => import('../features/admin/pages/CustomersPage.jsx'));
 const WholesaleCustomersPage = lazy(() => import('../features/admin/pages/WholesaleCustomersPage.jsx'));
 const OrdersPage = lazy(() => import('../features/admin/pages/OrdersPage.jsx'));
+const AdminPreOrdersPage = lazy(() => import('../features/admin/pages/AdminPreOrdersPage.jsx'));
 const AdminManagementPage = lazy(() => import('../features/admin/pages/AdminManagementPage.jsx'));
 const AnalyticsPage = lazy(() => import('../features/admin/pages/AnalyticsPage.jsx'));
 const AdminSettingsPage = lazy(() => import('../features/admin/pages/AdminSettingsPage.jsx'));
@@ -287,7 +287,7 @@ export default function AppRoutes() {
             </PublicAuthRoute>
           }
         />
-        <Route path="/unauthorized" element={<UnauthorizedPage />} />
+        <Route path="/unauthorized" element={<Navigate to="/" replace />} />
 
         {/* ── Protected Admin Routes ── */}
         <Route
@@ -307,6 +307,7 @@ export default function AppRoutes() {
           <Route path="wholesale-customers" element={<WholesaleCustomersPage />} />
           <Route path="wholesale-applications" element={<WholesaleApplicationsPage />} />
           <Route path="orders" element={<OrdersPage />} />
+          <Route path="pre-orders" element={<AdminPreOrdersPage />} />
           <Route path="delivery" element={<AdminDeliveryPage />} />
           <Route
             path="business-finance"

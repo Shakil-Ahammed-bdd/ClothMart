@@ -23,14 +23,19 @@ function WholesaleProductCard({ product }) {
   const productImageUrl = getProductImageUrl(product.images);
   const primaryImg = getProductDisplayImageUrl(product.images);
 
+  const isPreOrder = Boolean(product.isPreOrder);
+  const preOrderOpen = isPreOrder && Boolean(product.preOrderOpen);
   const moq = parseInt(product.moq, 10) || 1;
   const variants = product.variants || [];
-  const eligibleVariant =
-    variants.find((v) => Number(v.stock) >= moq) ||
-    variants.find((v) => Number(v.stock) > 0) ||
-    variants[0];
+  const eligibleVariant = isPreOrder
+    ? variants[0]
+    : variants.find((v) => Number(v.stock) >= moq) ||
+      variants.find((v) => Number(v.stock) > 0) ||
+      variants[0];
   const currentStock = eligibleVariant ? Number(eligibleVariant.stock) : 0;
-  const isOutOfStock = !eligibleVariant || currentStock < moq;
+  const isOutOfStock = isPreOrder
+    ? !preOrderOpen || !eligibleVariant || (product.preOrderRemaining !== null && product.preOrderRemaining < moq)
+    : !eligibleVariant || currentStock < moq;
 
   const inCartItem =
     wholesaleItems.find((i) => eligibleVariant && Number(i.variantId) === Number(eligibleVariant.id)) ||
@@ -82,7 +87,10 @@ function WholesaleProductCard({ product }) {
         retailPrice: product.retailPrice,
         moq,
         quantity: moq,
-        stock: eligibleVariant.stock,
+        stock: isPreOrder ? (product.preOrderRemaining ?? 9999) : eligibleVariant.stock,
+        isPreOrder,
+        preOrderExpectedArrival: product.preOrderExpectedArrival || null,
+        preOrderEstimatedDelivery: product.preOrderEstimatedDelivery || null,
         imageUrl: productImageUrl,
       });
     } catch (err) {
@@ -109,10 +117,21 @@ function WholesaleProductCard({ product }) {
           decoding="async"
         />
 
-        {/* Top-left MOQ Pill */}
-        <span className="absolute top-2.5 left-2.5 z-10 rounded bg-gray-900/85 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm">
-          MOQ: {moq}
-        </span>
+        {/* Top-left MOQ & Pre-Order Pills */}
+        <div className="absolute top-2.5 left-2.5 z-10 flex flex-col gap-1">
+          {isPreOrder && (
+            <span
+              className={`rounded px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-white shadow-sm ${
+                preOrderOpen ? 'bg-amber-500' : 'bg-gray-700'
+              }`}
+            >
+              {preOrderOpen ? 'PRE-ORDER' : 'CLOSED'}
+            </span>
+          )}
+          <span className="rounded bg-gray-900/85 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm w-fit">
+            MOQ: {moq}
+          </span>
+        </div>
 
         {/* Top-right Wishlist Heart */}
         <button
@@ -120,7 +139,7 @@ function WholesaleProductCard({ product }) {
           onClick={(e) => {
             e.preventDefault();
             e.stopPropagation();
-            toggleWishlist(product.id);
+            toggleWishlist(product.id, product);
           }}
           aria-label={wishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
           className={`absolute top-2.5 right-2.5 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/90 shadow-sm transition hover:scale-105 ${
@@ -161,7 +180,7 @@ function WholesaleProductCard({ product }) {
         {/* Bottom-right Status / Discount Pill */}
         {isOutOfStock ? (
           <span className="absolute bottom-2.5 right-2.5 rounded bg-red-600/90 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
-            Stock &lt; MOQ
+            {isPreOrder ? 'Closed' : 'Stock < MOQ'}
           </span>
         ) : hasDiscount ? (
           <span className="absolute bottom-2.5 right-2.5 rounded bg-primary-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
@@ -190,7 +209,11 @@ function WholesaleProductCard({ product }) {
           )}
         </div>
         <p className="mt-0.5 text-[11px] text-gray-500 truncate">
-          {isOutOfStock
+          {isPreOrder
+            ? product.preOrderExpectedArrival
+              ? `Est. Arrival: ${new Date(product.preOrderExpectedArrival).toLocaleDateString()} • Min ${moq}`
+              : `Pre-Order • Min ${moq} units`
+            : isOutOfStock
             ? `Min ${moq} units • Check variants`
             : `${currentStock} units ready • Min ${moq}`}
         </p>

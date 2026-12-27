@@ -4,6 +4,7 @@
 import { Router } from 'express';
 import * as adminCtrl from '../controllers/admin.controller.js';
 import * as courierCtrl from '../controllers/courier.controller.js';
+import * as preOrderCtrl from '../controllers/preOrder.controller.js';
 import { protect } from '../middlewares/authMiddleware.js';
 import { adminOnly, superAdminOnly } from '../middlewares/adminMiddleware.js';
 import {
@@ -69,6 +70,8 @@ router.post('/admins', createAdminValidator, adminCtrl.createAdminUser);
 router.patch('/admins/:id/status', adminCtrl.toggleUserStatus);
 
 // ── 7. Orders & Delivery Management ───────────────────────────
+router.get('/pre-orders', preOrderCtrl.getAdminPreOrdersOverview);
+router.patch('/pre-orders/orders/:id', preOrderCtrl.updatePreOrderOrder);
 router.get('/orders', adminCtrl.getOrders);
 router.get('/orders/:id', adminCtrl.getOrderById);
 router.patch('/orders/:id/status', adminCtrl.updateOrderStatus);

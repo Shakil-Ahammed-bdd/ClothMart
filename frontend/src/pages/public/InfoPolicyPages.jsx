@@ -99,7 +99,14 @@ export function AboutUsPage() {
         </div>
       </div>
       <div className="pt-2 text-xs text-gray-500">
-        Office: {cfg.officeAddress} • Support: {cfg.supportEmail} • Phone: {cfg.supportPhone}
+        Office: {cfg.officeAddress} • Support:{' '}
+        <a
+          href={`mailto:${cfg.supportEmail}`}
+          className="text-primary-600 hover:underline"
+        >
+          {cfg.supportEmail}
+        </a>{' '}
+        • Phone: {cfg.supportPhone}
       </div>
     </PolicyLayout>
   );

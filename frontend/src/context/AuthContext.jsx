@@ -47,27 +47,26 @@ export function AuthProvider({ children }) {
     return null;
   }, []);
 
-  // Rehydrate from localStorage on first load and sync latest DB role
+  // Rehydrate from localStorage synchronously/immediately and sync latest DB role in background
   useEffect(() => {
     let active = true;
-    async function initSession() {
-      try {
-        const savedToken = localStorage.getItem('clothmart_token');
-        const savedUser  = localStorage.getItem('clothmart_user');
-        if (savedToken && savedUser) {
-          if (active) {
-            setToken(savedToken);
-            setUser(JSON.parse(savedUser));
-          }
-          await refreshUser();
+    try {
+      const savedToken = localStorage.getItem('clothmart_token');
+      const savedUser  = localStorage.getItem('clothmart_user');
+      if (savedToken && savedUser) {
+        if (active) {
+          setToken(savedToken);
+          setUser(JSON.parse(savedUser));
+          setLoading(false);
         }
-      } catch {
-        // Corrupted storage – ignore
-      } finally {
-        if (active) setLoading(false);
+        // Non-blocking background sync so cached users never wait on network for first paint
+        refreshUser();
+        return () => { active = false; };
       }
+    } catch {
+      // Corrupted storage – ignore
     }
-    initSession();
+    if (active) setLoading(false);
     return () => { active = false; };
   }, [refreshUser]);
 

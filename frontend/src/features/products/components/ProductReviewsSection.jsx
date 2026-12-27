@@ -43,8 +43,95 @@ function StarRow({ rating, size = 16, interactive = false, onSelect }) {
   );
 }
 
-export default function ProductReviewsSection({ productId, productName, embedded = false }) {
+const REVIEW_COLOR_MAP = {
+  red: '#DC2626',
+  crimson: '#B91C1C',
+  maroon: '#7F1D1D',
+  white: '#FFFFFF',
+  ivory: '#FFFFF0',
+  cream: '#FEF3C7',
+  'cream gold': '#FDE68A',
+  black: '#111827',
+  charcoal: '#374151',
+  gray: '#6B7280',
+  grey: '#6B7280',
+  blue: '#2563EB',
+  navy: '#1E3A8A',
+  'sky blue': '#38BDF8',
+  'baby blue': '#93C5FD',
+  pink: '#EC4899',
+  'pastel pink': '#F9A8D4',
+  'soft pink': '#FBCFE8',
+  'blush pink': '#FDA4AF',
+  rose: '#F43F5E',
+  green: '#16A34A',
+  olive: '#65A30D',
+  mint: '#6EE7B7',
+  yellow: '#EAB308',
+  mustard: '#CA8A04',
+  orange: '#EA580C',
+  purple: '#9333EA',
+  lavender: '#C4B5FD',
+  brown: '#78350F',
+  beige: '#E7E5E4',
+};
+
+const SIZE_ORDER = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', 'XXXL', '3XL', '4XL', '5XL'];
+
+function normalizeColorLabel(raw = '') {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  return trimmed.toLowerCase().replace(/\b([a-z])/g, (ch) => ch.toUpperCase());
+}
+
+function getReviewColorSwatchHex(colorName = '') {
+  const key = String(colorName).trim().toLowerCase();
+  if (REVIEW_COLOR_MAP[key]) return REVIEW_COLOR_MAP[key];
+  for (const [name, hex] of Object.entries(REVIEW_COLOR_MAP)) {
+    if (key.includes(name)) return hex;
+  }
+  return null;
+}
+
+function extractNormalizedVariants(variants = []) {
+  const sizeMap = new Map();
+  const colorMap = new Map();
+  for (const v of Array.isArray(variants) ? variants : []) {
+    const rawSize = String(v?.size || '').trim();
+    if (rawSize) {
+      const sKey = rawSize.toLowerCase();
+      if (!sizeMap.has(sKey)) sizeMap.set(sKey, rawSize);
+    }
+    const rawColor = String(v?.color || '').trim();
+    if (rawColor) {
+      const cKey = rawColor.toLowerCase();
+      if (!colorMap.has(cKey)) colorMap.set(cKey, normalizeColorLabel(rawColor));
+    }
+  }
+  const sizes = [...sizeMap.values()].sort((a, b) => {
+    const aUpper = a.toUpperCase();
+    const bUpper = b.toUpperCase();
+    const ai = SIZE_ORDER.indexOf(aUpper);
+    const bi = SIZE_ORDER.indexOf(bUpper);
+    if (ai !== -1 && bi !== -1) return ai - bi;
+    if (ai !== -1) return -1;
+    if (bi !== -1) return 1;
+    return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+  });
+  const colors = [...colorMap.values()].sort((a, b) =>
+    a.localeCompare(b, undefined, { sensitivity: 'base' })
+  );
+  return { sizes, colors };
+}
+
+export default function ProductReviewsSection({
+  productId,
+  productName,
+  variants = [],
+  embedded = false,
+}) {
   const { user, isAuthenticated, isAdmin } = useAuth();
+  const { sizes: availableSizes, colors: availableColors } = extractNormalizedVariants(variants);
 
   const [summary, setSummary] = useState({ averageRating: 0, totalReviews: 0, distribution: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 } });
   const [reviews, setReviews] = useState([]);
@@ -222,6 +309,62 @@ export default function ProductReviewsSection({ productId, productName, embedded
       {formSuccess && (
         <div className="mb-6 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-medium flex items-center gap-2">
           <CheckCircle2 size={16} /> {formSuccess}
+        </div>
+      )}
+
+      {/* Available Size & Color Display (matches Wholesale Size & Color styling on both pages) */}
+      {(availableSizes.length > 0 || availableColors.length > 0) && (
+        <div className="mb-6 bg-white border border-gray-200 rounded-2xl p-4 sm:p-5 space-y-4">
+          {availableSizes.length > 0 && (
+            <div>
+              <div className="flex items-center justify-between text-xs mb-2">
+                <span className="font-bold uppercase tracking-wider text-gray-500">Size</span>
+                <span className="text-[11px] text-gray-400">
+                  {availableSizes.length} {availableSizes.length === 1 ? 'option' : 'options'}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {availableSizes.map((sz) => (
+                  <span
+                    key={sz}
+                    className="px-3.5 py-1.5 rounded-xl text-xs font-bold border border-gray-200 bg-white text-gray-800"
+                  >
+                    {sz}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {availableColors.length > 0 && (
+            <div>
+              <div className="flex items-center justify-between text-xs mb-2">
+                <span className="font-bold uppercase tracking-wider text-gray-500">Color</span>
+                <span className="text-[11px] text-gray-400">
+                  {availableColors.length} {availableColors.length === 1 ? 'option' : 'options'}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {availableColors.map((clr) => {
+                  const hex = getReviewColorSwatchHex(clr);
+                  return (
+                    <span
+                      key={clr}
+                      className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold border border-gray-200 bg-white text-gray-700"
+                    >
+                      {hex && (
+                        <span
+                          className="w-3 h-3 rounded-full border border-gray-300 shrink-0"
+                          style={{ backgroundColor: hex }}
+                        />
+                      )}
+                      <span>{clr}</span>
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

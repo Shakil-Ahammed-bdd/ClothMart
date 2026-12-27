@@ -23,9 +23,15 @@ function RetailProductCard({ product }) {
   const productImageUrl = getProductImageUrl(product.images);
   const primaryImg = getProductDisplayImageUrl(product.images);
 
+  const isPreOrder = Boolean(product.isPreOrder);
+  const preOrderOpen = isPreOrder && Boolean(product.preOrderOpen);
   const variants = product.variants || [];
-  const defaultVariant = variants.find((v) => Number(v.stock) > 0) || variants[0];
-  const isOutOfStock = !defaultVariant || Number(defaultVariant.stock) <= 0;
+  const defaultVariant = isPreOrder
+    ? variants[0]
+    : variants.find((v) => Number(v.stock) > 0) || variants[0];
+  const isOutOfStock = isPreOrder
+    ? !preOrderOpen || !defaultVariant
+    : !defaultVariant || Number(defaultVariant.stock) <= 0;
 
   const inCartItem =
     retailItems.find((i) => defaultVariant && Number(i.variantId) === Number(defaultVariant.id)) ||
@@ -70,7 +76,10 @@ function RetailProductCard({ product }) {
         color: defaultVariant.color,
         price: product.retailPrice,
         quantity: 1,
-        stock: defaultVariant.stock,
+        stock: isPreOrder ? (product.preOrderRemaining ?? 9999) : defaultVariant.stock,
+        isPreOrder,
+        preOrderExpectedArrival: product.preOrderExpectedArrival || null,
+        preOrderEstimatedDelivery: product.preOrderEstimatedDelivery || null,
         imageUrl: productImageUrl,
       });
     } catch (err) {
@@ -101,13 +110,24 @@ function RetailProductCard({ product }) {
           decoding="async"
         />
 
+        {/* Top-left Pre-Order Badge */}
+        {isPreOrder && (
+          <span
+            className={`absolute top-2.5 left-2.5 z-10 rounded px-2 py-0.5 text-[10px] font-black uppercase tracking-wide shadow-sm ${
+              preOrderOpen ? 'bg-amber-500 text-white' : 'bg-gray-700 text-white'
+            }`}
+          >
+            {preOrderOpen ? 'PRE-ORDER' : 'PRE-ORDER CLOSED'}
+          </span>
+        )}
+
         {/* Top-right Wishlist Heart */}
         <button
           type="button"
           onClick={(e) => {
             e.preventDefault();
             e.stopPropagation();
-            toggleWishlist(product.id);
+            toggleWishlist(product.id, product);
           }}
           aria-label={wishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
           className={`absolute top-2.5 right-2.5 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/90 shadow-sm transition hover:scale-105 ${
@@ -148,7 +168,7 @@ function RetailProductCard({ product }) {
         {/* Subtle bottom-right status pill only when Out of Stock or on Sale */}
         {isOutOfStock ? (
           <span className="absolute bottom-2.5 right-2.5 rounded bg-gray-900/85 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
-            Sold Out
+            {isPreOrder ? 'Closed' : 'Sold Out'}
           </span>
         ) : hasDiscount ? (
           <span className="absolute bottom-2.5 right-2.5 rounded bg-primary-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
@@ -175,6 +195,13 @@ function RetailProductCard({ product }) {
             </span>
           )}
         </div>
+        {isPreOrder && (product.preOrderExpectedArrival || product.preOrderEstimatedDelivery) && (
+          <p className="mt-0.5 text-[10px] font-semibold text-amber-700 truncate">
+            {product.preOrderExpectedArrival
+              ? `Est. Arrival: ${new Date(product.preOrderExpectedArrival).toLocaleDateString()}`
+              : product.preOrderEstimatedDelivery}
+          </p>
+        )}
       </Link>
 
       {cartError && (

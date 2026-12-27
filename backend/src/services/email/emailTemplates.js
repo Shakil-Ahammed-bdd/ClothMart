@@ -85,7 +85,7 @@ export function getEmailConfig() {
   const supportEmail =
     (process.env.SUPPORT_EMAIL || '').trim() ||
     (process.env.EMAIL_FROM || '').replace(/^.*<([^>]+)>.*$/, '$1').trim() ||
-    'support@clothmart.app';
+    'clothmartshopping@gmail.com';
 
   return {
     frontendUrl,

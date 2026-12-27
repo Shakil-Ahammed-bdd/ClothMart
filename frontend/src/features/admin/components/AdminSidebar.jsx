@@ -4,6 +4,7 @@
 import { NavLink } from 'react-router-dom';
 import {
   Building2,
+  Clock,
   CreditCard,
   FileCheck,
   Globe,
@@ -57,6 +58,7 @@ export default function AdminSidebar({ isOpen, onClose, collapsed, onToggleColla
       title: 'Sales & Delivery',
       items: [
         { to: '/admin/orders', label: 'Orders & Fulfillment', icon: <ShoppingBag size={17} /> },
+        { to: '/admin/pre-orders', label: 'Pre-Orders', icon: <Clock size={17} /> },
         { to: '/admin/delivery', label: 'Delivery & Shipments', icon: <Truck size={17} /> },
         ...(isSuperAdmin
           ? [

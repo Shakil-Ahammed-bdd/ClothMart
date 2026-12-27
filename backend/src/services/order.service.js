@@ -6,6 +6,7 @@ import { createNotification, notifyAdmins } from './notification.service.js';
 import { logAdminAction } from './adminOperations.service.js';
 import { getActiveReservedByVariantIds, releaseExpiredReservations } from './reservation.service.js';
 import { notifyOrderEvent, notifyDeliveryEvent } from './email/emailNotification.service.js';
+import { evaluatePreOrderAvailability } from '../utils/preOrder.js';
 
 // In-memory fallback stores for testing & when DB is offline
 const fallbackOrders = [];
@@ -222,6 +223,18 @@ export const createOrder = async ({
       const variant = variants.find((v) => v.id === vId);
       const product = variant.product;
 
+      // Check storefront visibility strictly on backend
+      if (orderType === 'WHOLESALE' && product.showOnWholesale === false) {
+        const err = new Error(`Item "${product.name}" is not available for wholesale orders.`);
+        err.statusCode = 403;
+        throw err;
+      }
+      if (orderType === 'RETAIL' && product.showOnRetail === false) {
+        const err = new Error(`Item "${product.name}" is not available for retail orders.`);
+        err.statusCode = 403;
+        throw err;
+      }
+
       // Check MOQ for Wholesale orders
       if (orderType === 'WHOLESALE') {
         const moq = product.moq || 1;
@@ -232,13 +245,24 @@ export const createOrder = async ({
         }
       }
 
-      // Check stock availability
-      if (variant.stock < requestedQty) {
-        const err = new Error(
-          `Insufficient stock for "${product.name}" (${variant.size} / ${variant.color}). Available: ${variant.stock}, Requested: ${requestedQty}.`
-        );
-        err.statusCode = 400;
-        throw err;
+      // Pre-Order vs Regular stock validation
+      const itemIsPreOrder = Boolean(product.isPreOrder);
+      if (itemIsPreOrder) {
+        const poAvail = evaluatePreOrderAvailability(product, requestedQty);
+        if (!poAvail.isOpen || poAvail.reason === 'LIMIT_REACHED') {
+          const err = new Error(poAvail.message || `Pre-orders are not available for "${product.name}".`);
+          err.statusCode = 400;
+          throw err;
+        }
+      } else {
+        // Regular product: strict physical stock availability check
+        if (variant.stock < requestedQty) {
+          const err = new Error(
+            `Insufficient stock for "${product.name}" (${variant.size} / ${variant.color}). Available: ${variant.stock}, Requested: ${requestedQty}.`
+          );
+          err.statusCode = 400;
+          throw err;
+        }
       }
 
       // Unit price determined strictly from server database
@@ -252,78 +276,103 @@ export const createOrder = async ({
         quantity: requestedQty,
         unitPrice,
         subtotal,
+        isPreOrder: itemIsPreOrder,
+        preOrderExpectedArrival: itemIsPreOrder ? (product.preOrderExpectedArrival || null) : null,
       });
     }
 
+    const regularPreparedItems = preparedItems.filter((p) => !p.isPreOrder);
+    const preOrderPreparedItems = preparedItems.filter((p) => p.isPreOrder);
+    const regularVariantIds = regularPreparedItems.map((p) => p.variant.id);
+    const orderIsPreOrder = preOrderPreparedItems.length > 0;
+    const earliestPreOrderArrival = preOrderPreparedItems
+      .map((p) => p.preOrderExpectedArrival)
+      .filter(Boolean)
+      .sort((a, b) => new Date(a).getTime() - new Date(b).getTime())[0] || null;
+
     // 6. Execute atomic database transaction:
-    //    - Atomically deduct stock from each variant with stock >= quantity guard (prevents overselling & negative stock)
-    //    - Create Order
-    //    - Create OrderItems
-    //    - Create initial OrderStatusHistory
+    //    - Regular items: lock rows + deduct physical variant stock atomically
+    //    - Pre-Order items: enforce enabled/window/limit + atomically increment preOrderSoldCount (NO physical stock deduction)
+    //    - Create Order + OrderItems + initial OrderStatusHistory
     const result = await prisma.$transaction(async (tx) => {
-      await releaseExpiredReservations(tx);
+      if (regularVariantIds.length > 0) {
+        await releaseExpiredReservations(tx);
 
-      // Lock variant rows to prevent concurrent reservation/checkout overselling
-      await tx.$queryRaw`
-        SELECT id FROM product_variants
-        WHERE id = ANY(${variantIds}::int[])
-        FOR UPDATE
-      `;
+        // Lock regular variant rows to prevent concurrent reservation/checkout overselling
+        await tx.$queryRaw`
+          SELECT id FROM product_variants
+          WHERE id = ANY(${regularVariantIds}::int[])
+          FOR UPDATE
+        `;
 
-      const otherReservedMap = await getActiveReservedByVariantIds(variantIds, {
-        excludeUserId: userId,
-        tx,
-      });
-
-      if (requireReservation && tx.stockReservation) {
-        const ownActive = await tx.stockReservation.findMany({
-          where: {
-            userId,
-            variantId: { in: variantIds },
-            status: 'ACTIVE',
-            expiresAt: { gt: new Date() },
-          },
+        const otherReservedMap = await getActiveReservedByVariantIds(regularVariantIds, {
+          excludeUserId: userId,
+          tx,
         });
-        const ownQtyMap = new Map();
-        for (const r of ownActive) {
-          ownQtyMap.set(r.variantId, (ownQtyMap.get(r.variantId) || 0) + r.quantity);
+
+        if (requireReservation && tx.stockReservation) {
+          const ownActive = await tx.stockReservation.findMany({
+            where: {
+              userId,
+              variantId: { in: regularVariantIds },
+              status: 'ACTIVE',
+              expiresAt: { gt: new Date() },
+            },
+          });
+          const ownQtyMap = new Map();
+          for (const r of ownActive) {
+            ownQtyMap.set(r.variantId, (ownQtyMap.get(r.variantId) || 0) + r.quantity);
+          }
+          for (const prep of regularPreparedItems) {
+            if ((ownQtyMap.get(prep.variant.id) || 0) < prep.quantity) {
+              const err = new Error(
+                `Your reservation for "${prep.product.name}" (${prep.variant.size}/${prep.variant.color}) has expired or is incomplete. Please revalidate your cart.`
+              );
+              err.statusCode = 400;
+              throw err;
+            }
+          }
         }
-        for (const prep of preparedItems) {
-          if ((ownQtyMap.get(prep.variant.id) || 0) < prep.quantity) {
+
+        // a. Fetch fresh locked stock in ONE batched query (replaces N serial findUnique calls)
+        const freshVariants = await tx.productVariant.findMany({
+          where: { id: { in: regularVariantIds } },
+          select: { id: true, stock: true },
+        });
+        const freshStockById = new Map(freshVariants.map((v) => [v.id, v.stock]));
+
+        // Verify available stock for every regular item before deducting
+        for (const prep of regularPreparedItems) {
+          const otherReserved = otherReservedMap.get(prep.variant.id) || 0;
+          const freshStock = freshStockById.get(prep.variant.id) || 0;
+          const availableForUser = freshStock - otherReserved;
+
+          if (availableForUser < prep.quantity) {
             const err = new Error(
-              `Your reservation for "${prep.product.name}" (${prep.variant.size}/${prep.variant.color}) has expired or is incomplete. Please revalidate your cart.`
+              `Insufficient available stock for "${prep.product.name}" (${prep.variant.size} / ${prep.variant.color}). Available: ${Math.max(0, availableForUser)}, Requested: ${prep.quantity}.`
             );
             err.statusCode = 400;
             throw err;
           }
         }
-      }
 
-      // a. Atomic conditional stock deduction respecting other users' active reservations
-      for (const prep of preparedItems) {
-        const otherReserved = otherReservedMap.get(prep.variant.id) || 0;
-        const freshVar = await tx.productVariant.findUnique({ where: { id: prep.variant.id } });
-        const availableForUser = (freshVar?.stock || 0) - otherReserved;
-
-        if (availableForUser < prep.quantity) {
-          const err = new Error(
-            `Insufficient available stock for "${prep.product.name}" (${prep.variant.size} / ${prep.variant.color}). Available: ${Math.max(0, availableForUser)}, Requested: ${prep.quantity}.`
-          );
-          err.statusCode = 400;
-          throw err;
-        }
-
-        const deducted = await tx.productVariant.updateMany({
-          where: {
-            id: prep.variant.id,
-            stock: { gte: prep.quantity },
-          },
-          data: {
-            stock: { decrement: prep.quantity },
-          },
-        });
-
-        if (deducted.count === 0) {
+        // Atomic conditional stock deduction (parallelized inside transaction — rows already locked FOR UPDATE)
+        const deductResults = await Promise.all(
+          regularPreparedItems.map((prep) =>
+            tx.productVariant.updateMany({
+              where: {
+                id: prep.variant.id,
+                stock: { gte: prep.quantity },
+              },
+              data: {
+                stock: { decrement: prep.quantity },
+              },
+            })
+          )
+        );
+        const failedIdx = deductResults.findIndex((r) => r.count === 0);
+        if (failedIdx !== -1) {
+          const prep = regularPreparedItems[failedIdx];
           const err = new Error(
             `Insufficient stock for "${prep.product.name}" (${prep.variant.size} / ${prep.variant.color}). Concurrent checkout prevented overselling.`
           );
@@ -332,26 +381,79 @@ export const createOrder = async ({
         }
       }
 
-      // b. Mark this user's active reservations for ordered variants as CONVERTED
-      if (tx.stockReservation) {
-        await tx.stockReservation.updateMany({
-          where: {
-            userId,
-            variantId: { in: variantIds },
-            status: 'ACTIVE',
-          },
-          data: { status: 'CONVERTED' },
-        });
+      // a2. Pre-Order items: aggregate per product and atomically reserve Pre-Order commitment count
+      if (preOrderPreparedItems.length > 0) {
+        const preOrderQtyByProduct = new Map();
+        for (const prep of preOrderPreparedItems) {
+          const prev = preOrderQtyByProduct.get(prep.product.id) || { product: prep.product, qty: 0 };
+          prev.qty += prep.quantity;
+          preOrderQtyByProduct.set(prep.product.id, prev);
+        }
+
+        for (const [productId, { qty }] of preOrderQtyByProduct.entries()) {
+          const freshProd = await tx.product.findUnique({ where: { id: productId } });
+          const poCheck = evaluatePreOrderAvailability(freshProd, qty);
+          if (!freshProd || !poCheck.isOpen || poCheck.reason === 'LIMIT_REACHED') {
+            const err = new Error(
+              poCheck.message || `Pre-orders are no longer available for "${freshProd?.name || 'this product'}".`
+            );
+            err.statusCode = 400;
+            throw err;
+          }
+
+          const limit =
+            freshProd.preOrderQuantityLimit !== null && freshProd.preOrderQuantityLimit !== undefined
+              ? Number(freshProd.preOrderQuantityLimit)
+              : null;
+
+          const updated = await tx.product.updateMany({
+            where: {
+              id: productId,
+              isPreOrder: true,
+              preOrderEnabled: true,
+              ...(limit !== null ? { preOrderSoldCount: { lte: limit - qty } } : {}),
+            },
+            data: {
+              preOrderSoldCount: { increment: qty },
+            },
+          });
+
+          if (updated.count === 0) {
+            const err = new Error(
+              `Pre-order limit reached or closed for "${freshProd.name}". Please review your quantity.`
+            );
+            err.statusCode = 400;
+            throw err;
+          }
+        }
       }
 
-      // b2. Remove strictly the authenticated user's ordered DB cart items (inside the same transaction)
+      // b & b2. Convert active reservations + remove ordered DB cart items concurrently in the same transaction
+      const cleanupOps = [];
+      if (tx.stockReservation) {
+        cleanupOps.push(
+          tx.stockReservation.updateMany({
+            where: {
+              userId,
+              variantId: { in: variantIds },
+              status: 'ACTIVE',
+            },
+            data: { status: 'CONVERTED' },
+          })
+        );
+      }
       if (tx.cartItem && userId) {
-        await tx.cartItem.deleteMany({
-          where: {
-            cart: { userId },
-            variantId: { in: variantIds },
-          },
-        });
+        cleanupOps.push(
+          tx.cartItem.deleteMany({
+            where: {
+              cart: { userId },
+              variantId: { in: variantIds },
+            },
+          })
+        );
+      }
+      if (cleanupOps.length > 0) {
+        await Promise.all(cleanupOps);
       }
 
       // b. Validate & apply coupon atomically if provided
@@ -410,6 +512,9 @@ export const createOrder = async ({
           orderType,
           status: 'PENDING',
           deliveryStatus: 'PENDING',
+          isPreOrder: orderIsPreOrder,
+          preOrderFulfillmentStage: orderIsPreOrder ? 'PRE_ORDER_RECEIVED' : null,
+          preOrderExpectedArrival: earliestPreOrderArrival,
           totalAmount: finalOrderTotal,
           shippingAddress: shippingSnapshot,
           paymentMethod,
@@ -424,13 +529,17 @@ export const createOrder = async ({
               quantity: p.quantity,
               unitPrice: p.unitPrice,
               subtotal: p.subtotal,
+              isPreOrder: p.isPreOrder,
+              preOrderExpectedArrival: p.preOrderExpectedArrival,
             })),
           },
           statusHistory: {
             create: {
               status: 'PENDING',
               deliveryStatus: 'PENDING',
-              notes: 'Order placed by customer via Cash on Delivery',
+              notes: orderIsPreOrder
+                ? 'Pre-Order placed by customer via Cash on Delivery'
+                : 'Order placed by customer via Cash on Delivery',
             },
           },
         },
@@ -443,37 +552,41 @@ export const createOrder = async ({
       return newOrder;
     });
 
-    // 7. Dispatch in-app notifications (customer + admins + low-stock alerts)
-    await createNotification(userId, {
-      title: `Order #${result.id} Placed Successfully!`,
-      message: `Your ${orderType.toLowerCase()} order of ৳${Number(result.totalAmount).toLocaleString()} has been received and is pending fulfillment.`,
-      type: 'SUCCESS',
-      link: `/orders/${result.id}`,
-    });
+    // 7. Dispatch non-blocking notifications & emails AFTER transaction commits so order confirmation returns immediately
+    const lowStockItems = regularPreparedItems.filter((p) => p.variant.stock - p.quantity <= 10);
+    const postCommitTasks = [
+      createNotification(userId, {
+        title: `Order #${result.id} Placed Successfully!`,
+        message: `Your ${orderType.toLowerCase()} order of ৳${Number(result.totalAmount).toLocaleString()} has been received and is pending fulfillment.`,
+        type: 'SUCCESS',
+        link: `/orders/${result.id}`,
+      }),
+      notifyOrderEvent('orderConfirmation', result.id),
+      notifyAdmins({
+        title: `New ${orderType === 'WHOLESALE' ? 'Wholesale' : 'Retail'} Order #${result.id}`,
+        message: `Order #${result.id} (${orderType}) totaling ৳${totalAmount.toLocaleString()} was placed and awaits confirmation.`,
+        type: 'INFO',
+        link: '/admin/orders',
+      }),
+    ];
 
-    // Non-blocking Admin-controlled Order Confirmation email (Retail & Wholesale)
-    notifyOrderEvent('orderConfirmation', result.id).catch(() => {});
-
-    await notifyAdmins({
-      title: `New ${orderType === 'WHOLESALE' ? 'Wholesale' : 'Retail'} Order #${result.id}`,
-      message: `Order #${result.id} (${orderType}) totaling ৳${totalAmount.toLocaleString()} was placed and awaits confirmation.`,
-      type: 'INFO',
-      link: '/admin/orders',
-    });
-
-    const lowStockItems = preparedItems.filter((p) => p.variant.stock - p.quantity <= 10);
     if (lowStockItems.length > 0) {
       const summary = lowStockItems
         .map((p) => `${p.product.name} (${p.variant.size}/${p.variant.color}: ${p.variant.stock - p.quantity} left)`)
         .slice(0, 3)
         .join(', ');
-      await notifyAdmins({
-        title: `Low-Stock Alert (${lowStockItems.length} variant${lowStockItems.length > 1 ? 's' : ''})`,
-        message: `Inventory dropped to low stock after Order #${result.id}: ${summary}.`,
-        type: 'WARNING',
-        link: '/admin/inventory',
-      });
+      postCommitTasks.push(
+        notifyAdmins({
+          title: `Low-Stock Alert (${lowStockItems.length} variant${lowStockItems.length > 1 ? 's' : ''})`,
+          message: `Inventory dropped to low stock after Order #${result.id}: ${summary}.`,
+          type: 'WARNING',
+          link: '/admin/inventory',
+        })
+      );
     }
+
+    // Fire-and-forget post-commit side effects (errors must never fail an already-committed order)
+    Promise.allSettled(postCommitTasks).catch(() => {});
 
     return result;
   } catch (err) {
@@ -773,10 +886,27 @@ export const updateOrderStatusWorkflow = async (orderId, newStatus, adminUser, n
         throw err;
       }
 
-      // 2. If cancelled (and never shipped/delivered/cancelled previously), restore variant inventory exactly once
+      // 2. If cancelled (and never shipped/delivered/cancelled previously), restore inventory safely
+      //    - Regular items: restore physical variant stock
+      //    - Pre-Order items: decrement preOrderSoldCount (NEVER inflate physical stock!)
       const restoredItems = [];
       if (newStatus === 'CANCELLED' && !['SHIPPED', 'DELIVERED', 'CANCELLED'].includes(currentStatus)) {
         for (const item of order.items) {
+          if (item.isPreOrder) {
+            if (item.productId) {
+              await tx.product.updateMany({
+                where: {
+                  id: item.productId,
+                  preOrderSoldCount: { gte: item.quantity },
+                },
+                data: {
+                  preOrderSoldCount: { decrement: item.quantity },
+                },
+              });
+            }
+            continue;
+          }
+
           if (!item.variantId) continue; // Product/variant previously deleted; preserve order history safely
           const variantExists = await tx.productVariant.findUnique({
             where: { id: item.variantId },

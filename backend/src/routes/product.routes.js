@@ -7,11 +7,15 @@ import { protect } from '../middlewares/authMiddleware.js';
 import { wholesaleOrAdmin } from '../middlewares/adminMiddleware.js';
 
 const router = Router();
+const setShortPublicCache = (_req, res, next) => {
+  res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
+  next();
+};
 
 // ── Public Retail Product Endpoints ──────────────────────────
 // Wholesale prices are NEVER exposed on retail routes
-router.get('/retail', productCtrl.getRetailProducts);
-router.get('/retail/:slug', productCtrl.getRetailProductBySlug);
+router.get('/retail', setShortPublicCache, productCtrl.getRetailProducts);
+router.get('/retail/:slug', setShortPublicCache, productCtrl.getRetailProductBySlug);
 
 // ── Protected Wholesale Product Endpoints ─────────────────────
 // Strictly restricted: Requires JWT Authentication AND (WHOLESALE_CUSTOMER or ADMIN)

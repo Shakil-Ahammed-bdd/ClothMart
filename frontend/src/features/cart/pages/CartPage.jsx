@@ -216,12 +216,26 @@ export default function CartPage() {
                             className="w-16 h-16 object-cover rounded-lg border border-gray-200 shrink-0"
                           />
                           <div>
-                            <h4 className="text-sm font-bold text-gray-900">{item.name}</h4>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <h4 className="text-sm font-bold text-gray-900">{item.name}</h4>
+                              {item.isPreOrder && (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-500 text-white text-[9px] font-black uppercase tracking-wide">
+                                  PRE-ORDER
+                                </span>
+                              )}
+                            </div>
                             <div className="flex items-center gap-2 text-xs text-gray-500 mt-1">
                               <span>Size: <strong className="text-gray-800">{item.size}</strong></span>
                               <span>•</span>
                               <span>Color: <strong className="text-gray-800">{item.color}</strong></span>
                             </div>
+                            {item.isPreOrder && (item.preOrderExpectedArrival || item.preOrderEstimatedDelivery) && (
+                              <p className="text-[11px] font-semibold text-amber-700 mt-1">
+                                {item.preOrderExpectedArrival
+                                  ? `Est. Arrival: ${new Date(item.preOrderExpectedArrival).toLocaleDateString()}`
+                                  : item.preOrderEstimatedDelivery}
+                              </p>
+                            )}
                             {!isRetail && moq > 1 && (
                               <span className="inline-block mt-1 text-[11px] font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded">
                                 MOQ: {moq} pcs

@@ -104,6 +104,14 @@ export default function ProductsPage() {
     isFeatured: false,
     isNewArrival: true,
     isBestSeller: false,
+    isPreOrder: false,
+    preOrderEnabled: true,
+    preOrderExpectedArrival: '',
+    preOrderEstimatedDelivery: '',
+    preOrderQuantityLimit: '',
+    preOrderDescription: '',
+    preOrderStartDate: '',
+    preOrderEndDate: '',
     description: '',
     productType: '',
     totalPieces: '',
@@ -213,6 +221,14 @@ export default function ProductsPage() {
       isFeatured: false,
       isNewArrival: true,
       isBestSeller: false,
+      isPreOrder: false,
+      preOrderEnabled: true,
+      preOrderExpectedArrival: '',
+      preOrderEstimatedDelivery: '',
+      preOrderQuantityLimit: '',
+      preOrderDescription: '',
+      preOrderStartDate: '',
+      preOrderEndDate: '',
       description: '',
       productType: '',
       totalPieces: '',
@@ -281,6 +297,14 @@ export default function ProductsPage() {
       isFeatured: Boolean(prod.isFeatured),
       isNewArrival: Boolean(prod.isNewArrival),
       isBestSeller: Boolean(prod.isBestSeller),
+      isPreOrder: Boolean(prod.isPreOrder),
+      preOrderEnabled: prod.preOrderEnabled !== false,
+      preOrderExpectedArrival: prod.preOrderExpectedArrival ? String(prod.preOrderExpectedArrival).slice(0, 10) : '',
+      preOrderEstimatedDelivery: prod.preOrderEstimatedDelivery || '',
+      preOrderQuantityLimit: prod.preOrderQuantityLimit ?? '',
+      preOrderDescription: prod.preOrderDescription || '',
+      preOrderStartDate: prod.preOrderStartDate ? String(prod.preOrderStartDate).slice(0, 10) : '',
+      preOrderEndDate: prod.preOrderEndDate ? String(prod.preOrderEndDate).slice(0, 10) : '',
       description: prod.description || '',
       productType: prod.details?.productDetails?.productType || '',
       totalPieces: prod.details?.productDetails?.totalPieces || '',
@@ -552,6 +576,14 @@ export default function ProductsPage() {
         isActive: Boolean(formData.isActive),
         showOnRetail: Boolean(formData.showOnRetail),
         showOnWholesale: Boolean(formData.showOnWholesale),
+        isPreOrder: Boolean(formData.isPreOrder),
+        preOrderEnabled: Boolean(formData.preOrderEnabled),
+        preOrderExpectedArrival: formData.preOrderExpectedArrival || null,
+        preOrderEstimatedDelivery: formData.preOrderEstimatedDelivery || null,
+        preOrderQuantityLimit: formData.preOrderQuantityLimit === '' ? null : Number(formData.preOrderQuantityLimit),
+        preOrderDescription: formData.preOrderDescription || null,
+        preOrderStartDate: formData.preOrderStartDate || null,
+        preOrderEndDate: formData.preOrderEndDate || null,
         isFeatured: Boolean(formData.isFeatured),
         isNewArrival: Boolean(formData.isNewArrival),
         isBestSeller: Boolean(formData.isBestSeller),
@@ -765,8 +797,24 @@ export default function ProductsPage() {
                             className="w-10 h-10 object-cover rounded-xl border border-gray-100 shadow-sm shrink-0"
                           />
                           <div>
-                            <div className="font-bold text-gray-900">{p.name}</div>
-                            <div className="text-[10px] text-gray-400">Slug: {p.slug}</div>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-bold text-gray-900">{p.name}</span>
+                              {p.isPreOrder && (
+                                <span
+                                  className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider ${
+                                    p.preOrderOpen
+                                      ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                                      : 'bg-gray-100 text-gray-500 border border-gray-300'
+                                  }`}
+                                >
+                                  PRE-ORDER{!p.preOrderEnabled ? ' (Closed)' : ''}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10px] text-gray-400">
+                              Slug: {p.slug}
+                              {p.isPreOrder && p.preOrderSoldCount > 0 ? ` • ${p.preOrderSoldCount} pre-ordered` : ''}
+                            </div>
                           </div>
                         </div>
                       </td>
@@ -1344,6 +1392,149 @@ export default function ProductsPage() {
             </div>
             {formErrors.visibility && (
               <p className="text-xs font-semibold text-red-600">{formErrors.visibility}</p>
+            )}
+          </div>
+
+          {/* 5b. Product Availability (Regular vs Pre-Order) */}
+          <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/40 p-4">
+            <div>
+              <label className="block text-xs font-bold text-gray-800">
+                Product Availability
+              </label>
+              <p className="text-[11px] text-gray-500 mt-0.5">
+                Choose Regular Product for standard stock or Pre-Order Product for advance customer orders.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label
+                className={`flex items-center gap-2.5 p-3 rounded-xl border cursor-pointer transition ${
+                  !formData.isPreOrder
+                    ? 'border-purple-400 bg-white text-purple-900 shadow-sm'
+                    : 'border-gray-200 bg-white/70 text-gray-600'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="productAvailability"
+                  checked={!formData.isPreOrder}
+                  onChange={() => setFormData((prev) => ({ ...prev, isPreOrder: false }))}
+                  className="text-purple-600 focus:ring-purple-500"
+                />
+                <div>
+                  <span className="text-xs font-bold block">Regular Product</span>
+                  <span className="text-[10px] text-gray-500">Uses physical variant stock</span>
+                </div>
+              </label>
+              <label
+                className={`flex items-center gap-2.5 p-3 rounded-xl border cursor-pointer transition ${
+                  formData.isPreOrder
+                    ? 'border-amber-500 bg-amber-50 text-amber-950 shadow-sm'
+                    : 'border-gray-200 bg-white/70 text-gray-600'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="productAvailability"
+                  checked={Boolean(formData.isPreOrder)}
+                  onChange={() => setFormData((prev) => ({ ...prev, isPreOrder: true, preOrderEnabled: true }))}
+                  className="text-amber-600 focus:ring-amber-500"
+                />
+                <div>
+                  <span className="text-xs font-bold block">Pre-Order Product</span>
+                  <span className="text-[10px] text-gray-500">Accept advance orders before stock arrives</span>
+                </div>
+              </label>
+            </div>
+
+            {formData.isPreOrder && (
+              <div className="pt-2 border-t border-amber-200/80 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="sm:col-span-2 inline-flex items-center gap-2 text-xs font-bold text-amber-950 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(formData.preOrderEnabled)}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, preOrderEnabled: e.target.checked }))}
+                    className="rounded text-amber-600 focus:ring-amber-500"
+                  />
+                  Pre-Order Enabled (Accepting advance orders)
+                </label>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                    Expected Arrival Date <span className="text-gray-400 font-normal">(optional)</span>
+                  </label>
+                  <input
+                    type="date"
+                    value={formData.preOrderExpectedArrival}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, preOrderExpectedArrival: e.target.value }))}
+                    className="w-full px-3 py-2 text-xs border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                    Estimated Delivery Text <span className="text-gray-400 font-normal">(optional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 7–10 days after arrival"
+                    value={formData.preOrderEstimatedDelivery}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, preOrderEstimatedDelivery: e.target.value }))}
+                    className="w-full px-3 py-2 text-xs border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                    Pre-Order Quantity Limit <span className="text-gray-400 font-normal">(optional)</span>
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="Leave blank for unlimited"
+                    value={formData.preOrderQuantityLimit}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, preOrderQuantityLimit: e.target.value }))}
+                    className="w-full px-3 py-2 text-xs border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                      Start Date
+                    </label>
+                    <input
+                      type="date"
+                      value={formData.preOrderStartDate}
+                      onChange={(e) => setFormData((prev) => ({ ...prev, preOrderStartDate: e.target.value }))}
+                      className="w-full px-2.5 py-2 text-xs border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                      End Date
+                    </label>
+                    <input
+                      type="date"
+                      value={formData.preOrderEndDate}
+                      onChange={(e) => setFormData((prev) => ({ ...prev, preOrderEndDate: e.target.value }))}
+                      className="w-full px-2.5 py-2 text-xs border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                    Pre-Order Description <span className="text-gray-400 font-normal">(optional)</span>
+                  </label>
+                  <textarea
+                    rows={2}
+                    placeholder="Explain expected shipment schedule or advance-order notes for customers..."
+                    value={formData.preOrderDescription}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, preOrderDescription: e.target.value }))}
+                    className="w-full px-3 py-2 text-xs border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                </div>
+              </div>
             )}
           </div>
 

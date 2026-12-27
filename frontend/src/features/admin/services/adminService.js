@@ -389,3 +389,14 @@ export const syncShipmentStatus = async (shipmentId) => {
   const response = await api.post(`/admin/shipments/${shipmentId}/sync`);
   return response.data;
 };
+
+// ── 11. Pre-Order Management ──────────────────────────────────
+export const getAdminPreOrders = async (params = {}) => {
+  const response = await api.get('/admin/pre-orders', { params });
+  return response.data;
+};
+
+export const updateAdminPreOrderOrder = async (orderId, payload) => {
+  const response = await api.patch(`/admin/pre-orders/orders/${orderId}`, payload);
+  return response.data;
+};

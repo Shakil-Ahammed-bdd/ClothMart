@@ -337,10 +337,22 @@ export default function CustomerOrdersPage() {
                   {selectedOrder.items?.map((item) => (
                     <div key={item.id} className="p-3 bg-white flex items-center justify-between text-xs">
                       <div>
-                        <div className="font-bold text-gray-900">{item.productName}</div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-bold text-gray-900">{item.productName}</span>
+                          {(item.isPreOrder || selectedOrder.isPreOrder) && (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-500 text-white text-[9px] font-black uppercase tracking-wide">
+                              PRE-ORDER
+                            </span>
+                          )}
+                        </div>
                         <div className="text-gray-500 mt-0.5">
                           Size: <strong>{item.variantSize || item.size || 'N/A'}</strong> • Color: <strong>{item.variantColor || item.color || 'N/A'}</strong>
                         </div>
+                        {(item.preOrderExpectedArrival || (selectedOrder.isPreOrder && selectedOrder.preOrderExpectedArrival)) && (
+                          <div className="text-[11px] font-semibold text-amber-700 mt-0.5">
+                            Est. Arrival: {new Date(item.preOrderExpectedArrival || selectedOrder.preOrderExpectedArrival).toLocaleDateString()}
+                          </div>
+                        )}
                       </div>
                       <div className="text-right">
                         <div className="font-bold text-gray-900">

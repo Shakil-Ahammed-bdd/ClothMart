@@ -10,6 +10,7 @@ import {
   getProductVisibilityWhere,
   parseCategoryVisibility,
 } from '../utils/categoryVisibility.js';
+import { parsePreOrderFields, serializePreOrderFields } from '../utils/preOrder.js';
 
 // Rich Bangladesh clothing catalogue for initial development & fallback
 export const SAMPLE_RETAIL_PRODUCTS = [
@@ -227,13 +228,14 @@ const cleanRetailProduct = (product) => {
 
   return {
     ...safeProduct,
+    ...serializePreOrderFields(safeProduct),
     basePrice: Number(safeProduct.basePrice ?? safeProduct.retailPrice),
     retailDiscountPct: Number(safeProduct.retailDiscountPct || 0),
     retailPrice: Number(safeProduct.retailPrice),
     totalStock,
     availableSizes,
     availableColors,
-    inStock: totalStock > 0,
+    inStock: safeProduct.isPreOrder ? Boolean(safeProduct.preOrderEnabled) : totalStock > 0,
   };
 };
 
@@ -637,6 +639,15 @@ export const getRetailProducts = async ({
       isFeatured: true,
       isNewArrival: true,
       isBestSeller: true,
+      isPreOrder: true,
+      preOrderEnabled: true,
+      preOrderExpectedArrival: true,
+      preOrderEstimatedDelivery: true,
+      preOrderQuantityLimit: true,
+      preOrderSoldCount: true,
+      preOrderDescription: true,
+      preOrderStartDate: true,
+      preOrderEndDate: true,
       createdAt: true,
       images: {
         select: { id: true, url: true, isPrimary: true },
@@ -822,6 +833,15 @@ export const getRetailProductBySlug = async (slug) => {
         isFeatured: true,
         isNewArrival: true,
         isBestSeller: true,
+        isPreOrder: true,
+        preOrderEnabled: true,
+        preOrderExpectedArrival: true,
+        preOrderEstimatedDelivery: true,
+        preOrderQuantityLimit: true,
+        preOrderSoldCount: true,
+        preOrderDescription: true,
+        preOrderStartDate: true,
+        preOrderEndDate: true,
         details: true,
         createdAt: true,
         images: {
@@ -1124,6 +1144,7 @@ const cleanWholesaleProduct = (product) => {
 
   return {
     ...product,
+    ...serializePreOrderFields(product),
     basePrice: Number(product.basePrice ?? product.retailPrice),
     retailDiscountPct: Number(product.retailDiscountPct || 0),
     wholesaleDiscountPct: Number(product.wholesaleDiscountPct || 0),
@@ -1133,7 +1154,7 @@ const cleanWholesaleProduct = (product) => {
     totalStock,
     availableSizes,
     availableColors,
-    inStock: totalStock >= (product.moq || 1),
+    inStock: product.isPreOrder ? Boolean(product.preOrderEnabled) : totalStock >= (product.moq || 1),
   };
 };
 
@@ -1185,6 +1206,15 @@ export const getWholesaleProducts = async ({
       isFeatured: true,
       isNewArrival: true,
       isBestSeller: true,
+      isPreOrder: true,
+      preOrderEnabled: true,
+      preOrderExpectedArrival: true,
+      preOrderEstimatedDelivery: true,
+      preOrderQuantityLimit: true,
+      preOrderSoldCount: true,
+      preOrderDescription: true,
+      preOrderStartDate: true,
+      preOrderEndDate: true,
       createdAt: true,
       images: {
         select: { id: true, url: true, isPrimary: true },
@@ -1584,6 +1614,7 @@ export const getAdminProducts = async ({
         isFeatured: Boolean(p.isFeatured),
         isNewArrival: Boolean(p.isNewArrival),
         isBestSeller: Boolean(p.isBestSeller),
+        ...serializePreOrderFields(p),
         details: p.details,
         internalNotes: p.internalNotes,
         images: p.images,
@@ -1655,6 +1686,7 @@ export const getAdminProductById = async (id) => {
 
     return {
       ...product,
+      ...serializePreOrderFields(product),
       basePrice: Number(product.basePrice ?? product.retailPrice),
       retailDiscountPct: Number(product.retailDiscountPct || 0),
       wholesaleDiscountPct: Number(product.wholesaleDiscountPct || 0),
@@ -1835,6 +1867,7 @@ export const createProduct = async (data) => {
   assertAtLeastOneStorefront(parsedShowOnRetail, parsedShowOnWholesale, 'product');
 
   const pricing = computeProductPricing(data);
+  const preOrderData = parsePreOrderFields(data);
   const normalizedVariants = normalizeVariantsInput(variants);
   const slug = data.slug
     ? slugifyText(data.slug)
@@ -1859,6 +1892,7 @@ export const createProduct = async (data) => {
         isFeatured: Boolean(isFeatured),
         isNewArrival: Boolean(isNewArrival),
         isBestSeller: Boolean(isBestSeller),
+        ...preOrderData,
         details: details && typeof details === 'object' ? details : undefined,
         internalNotes: internalNotes ? String(internalNotes) : null,
         images: buildProductImageCreateInput(images),
@@ -1880,6 +1914,7 @@ export const createProduct = async (data) => {
 
     return {
       ...product,
+      ...serializePreOrderFields(product),
       basePrice: Number(product.basePrice ?? product.retailPrice),
       retailDiscountPct: Number(product.retailDiscountPct || 0),
       wholesaleDiscountPct: Number(product.wholesaleDiscountPct || 0),
@@ -1965,6 +2000,18 @@ export const updateProduct = async (id, data) => {
       if (data.isFeatured !== undefined) updatePayload.isFeatured = Boolean(data.isFeatured);
       if (data.isNewArrival !== undefined) updatePayload.isNewArrival = Boolean(data.isNewArrival);
       if (data.isBestSeller !== undefined) updatePayload.isBestSeller = Boolean(data.isBestSeller);
+      if (
+        data.isPreOrder !== undefined ||
+        data.preOrderEnabled !== undefined ||
+        data.preOrderExpectedArrival !== undefined ||
+        data.preOrderEstimatedDelivery !== undefined ||
+        data.preOrderQuantityLimit !== undefined ||
+        data.preOrderDescription !== undefined ||
+        data.preOrderStartDate !== undefined ||
+        data.preOrderEndDate !== undefined
+      ) {
+        Object.assign(updatePayload, parsePreOrderFields(data, existing));
+      }
       if (data.details !== undefined) updatePayload.details = data.details;
       if (data.internalNotes !== undefined) updatePayload.internalNotes = data.internalNotes ? String(data.internalNotes) : null;
 

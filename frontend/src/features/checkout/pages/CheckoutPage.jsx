@@ -1,7 +1,7 @@
 // frontend/src/features/checkout/pages/CheckoutPage.jsx
 // Complete checkout page for Retail, Buy Now (?mode=buynow), and Wholesale purchases.
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import {
   ShoppingBag,
@@ -233,6 +233,7 @@ export default function CheckoutPage() {
 
   const [paymentMethod] = useState('CASH_ON_DELIVERY');
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [error, setError] = useState(null);
   const [orderSuccess, setOrderSuccess] = useState(null);
   const [receiptSnapshot, setReceiptSnapshot] = useState(null);
@@ -368,7 +369,7 @@ export default function CheckoutPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (submitting) return;
+    if (submittingRef.current || submitting) return;
     setError(null);
 
     if (cartItems.length === 0) {
@@ -404,6 +405,7 @@ export default function CheckoutPage() {
       }
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const payload = {
@@ -453,20 +455,23 @@ export default function CheckoutPage() {
         notes: payload.notes,
       });
 
+      // Show confirmation immediately once DB transaction has committed
+      setOrderSuccess(createdOrder);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+
+      // Clear local/DB cart state in the background (backend already cleared DB cart inside transaction)
       if (isBuyNowMode) {
         sessionStorage.removeItem(BUY_NOW_STORAGE_KEY);
         setBuyNowItem(null);
       } else {
         const orderedVariantIds = cartItems.map((i) => i.variantId);
-        await removePurchasedItems(orderType, orderedVariantIds);
+        Promise.resolve(removePurchasedItems(orderType, orderedVariantIds)).catch(() => {});
       }
-
-      setOrderSuccess(createdOrder);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       const msg = err.response?.data?.message || err.message || 'Failed to complete order checkout';
       setError(msg);
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -795,13 +800,30 @@ export default function CheckoutPage() {
                         className="w-14 h-16 rounded-lg object-cover border border-gray-200 shrink-0 bg-gray-50"
                       />
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-semibold text-gray-900 truncate">{item.name}</p>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <p className="text-sm font-semibold text-gray-900 truncate">{item.name}</p>
+                          {item.isPreOrder && (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-500 text-white text-[9px] font-black uppercase tracking-wide shrink-0">
+                              PRE-ORDER
+                            </span>
+                          )}
+                        </div>
                         <p className="text-xs text-gray-500 mt-0.5">
                           Size: <span className="font-medium text-gray-700">{item.size}</span>
                           {item.color && (
                             <> · Color: <span className="font-medium text-gray-700">{item.color}</span></>
                           )}
                         </p>
+                        {item.isPreOrder && (
+                          <p className="text-[11px] font-semibold text-amber-700 mt-0.5">
+                            Advance order (COD)
+                            {item.preOrderExpectedArrival
+                              ? ` • Est. Arrival: ${new Date(item.preOrderExpectedArrival).toLocaleDateString()}`
+                              : item.preOrderEstimatedDelivery
+                              ? ` • ${item.preOrderEstimatedDelivery}`
+                              : ''}
+                          </p>
+                        )}
                         <div className="mt-2 flex flex-wrap items-center gap-3">
                           <span className="text-xs text-gray-500">Qty:</span>
                           <div className="inline-flex items-center border border-gray-200 rounded-md bg-gray-50">

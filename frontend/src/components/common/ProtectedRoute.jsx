@@ -2,7 +2,7 @@
 // Route protection component for Role-Based Access Control (RBAC).
 // Checks:
 //   1. Authentication status (redirects to /login if unauthenticated)
-//   2. User role (redirects to /unauthorized if role is not allowed)
+//   2. User role (redirects back to user's own homeRoute if role is not allowed)
 
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -18,6 +18,7 @@ export default function ProtectedRoute({ children, allowedRoles }) {
     isAuthenticated,
     user,
     loading,
+    homeRoute,
     isPendingWholesale,
     isRejectedWholesale,
     isWholesale,
@@ -47,7 +48,7 @@ export default function ProtectedRoute({ children, allowedRoles }) {
       (!isWholesaleRoute || user.role === 'ADMIN' || isWholesale);
 
     if (!hasRole) {
-      return <Navigate to="/unauthorized" replace />;
+      return <Navigate to={homeRoute || '/'} replace />;
     }
   }
 
@@ -85,12 +86,13 @@ export function GuestOrRetailRoute({ children }) {
 /**
  * Allows only Pending/Rejected Wholesale applicants (or Admin).
  * Approved Wholesale users are redirected to /shop/wholesale.
- * Pure Retail Customers are blocked (/unauthorized).
+ * Pure Retail Customers are redirected back to their own storefront.
  */
 export function WholesaleApplicantRoute({ children }) {
   const {
     isAuthenticated,
     loading,
+    homeRoute,
     isAdmin,
     isWholesale,
     isPendingWholesale,
@@ -114,15 +116,15 @@ export function WholesaleApplicantRoute({ children }) {
     return children;
   }
 
-  return <Navigate to="/unauthorized" replace />;
+  return <Navigate to={homeRoute || '/'} replace />;
 }
 
 /**
  * Strictly allows SUPER ADMIN only (role === 'ADMIN' && isSuperAdmin === true).
- * Regular Admins, Staff, Wholesale, and Customers are blocked (/unauthorized).
+ * Regular Admins, Staff, Wholesale, and Customers are redirected back to their home route.
  */
 export function SuperAdminRoute({ children }) {
-  const { isAuthenticated, isSuperAdmin, loading } = useAuth();
+  const { isAuthenticated, isSuperAdmin, homeRoute, loading } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -134,7 +136,7 @@ export function SuperAdminRoute({ children }) {
   }
 
   if (!isSuperAdmin) {
-    return <Navigate to="/unauthorized" replace />;
+    return <Navigate to={homeRoute || '/'} replace />;
   }
 
   return children;
