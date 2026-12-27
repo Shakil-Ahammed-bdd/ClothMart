@@ -512,6 +512,34 @@ export default function WholesaleShopAllPage() {
             />
             <span>In Stock (MOQ Ready)</span>
           </label>
+          <label className="flex items-center gap-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={inStockParam === 'false'}
+              onChange={(e) =>
+                updateParams((p) => {
+                  if (e.target.checked) p.set('inStock', 'false');
+                  else p.delete('inStock');
+                })
+              }
+              className="rounded text-indigo-600"
+            />
+            <span>Out of Stock</span>
+          </label>
+          <label className="flex items-center gap-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={inStockParam === 'preorder'}
+              onChange={(e) =>
+                updateParams((p) => {
+                  if (e.target.checked) p.set('inStock', 'preorder');
+                  else p.delete('inStock');
+                })
+              }
+              className="rounded text-indigo-600"
+            />
+            <span>Pre-Order</span>
+          </label>
         </div>
       </FilterCard>
     </div>

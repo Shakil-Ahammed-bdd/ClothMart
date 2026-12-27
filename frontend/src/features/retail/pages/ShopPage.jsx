@@ -584,6 +584,20 @@ export default function ShopPage() {
             />
             <span>Out of Stock</span>
           </label>
+          <label className="flex items-center gap-2.5 cursor-pointer hover:text-primary-600">
+            <input
+              type="checkbox"
+              checked={inStockParam === 'preorder'}
+              onChange={(e) =>
+                updateParams((p) => {
+                  if (e.target.checked) p.set('inStock', 'preorder');
+                  else p.delete('inStock');
+                })
+              }
+              className="rounded text-primary-600 focus:ring-primary-500"
+            />
+            <span>Pre-Order</span>
+          </label>
         </div>
       </FilterCard>
     </div>
