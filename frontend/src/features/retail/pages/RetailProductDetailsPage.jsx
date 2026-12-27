@@ -957,15 +957,46 @@ export default function RetailProductDetailsPage() {
               </div>
             )}
 
-            {/* TAB 2: SIZE GUIDE */}
+            {/* TAB 2: SIZE GUIDE (Matches Wholesale MOQ & Size Guide table format) */}
             {activeTab === 'sizeGuide' && (
-              <div className="space-y-4">
-                <h3 className="text-base font-black text-gray-900">
-                  {product.category?.name || 'Category'} Size Guide
-                </h3>
-                {sizeGuideRows.length > 0 ? (
+              <div className="space-y-4 text-xs text-gray-700">
+                <p className="font-semibold text-gray-900">
+                  {product.category?.name || 'Product'} Sizing &amp; Available Variants
+                </p>
+                {variants.length > 0 ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse border border-gray-200">
+                      <thead>
+                        <tr className="bg-gray-50 text-gray-700">
+                          <th className="p-2.5 border border-gray-200">Size Label</th>
+                          <th className="p-2.5 border border-gray-200">Color</th>
+                          <th className="p-2.5 border border-gray-200">SKU</th>
+                          <th className="p-2.5 border border-gray-200">Available Stock</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {variants.map((v) => (
+                          <tr key={v.id} className="hover:bg-gray-50">
+                            <td className="p-2.5 border border-gray-200 font-bold">{v.size}</td>
+                            <td className="p-2.5 border border-gray-200">{v.color}</td>
+                            <td className="p-2.5 border border-gray-200 font-mono">{v.sku}</td>
+                            <td className="p-2.5 border border-gray-200 font-semibold">
+                              {v.stock} units
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="text-sm text-gray-500">
+                    No variant sizes are attached to this item yet. Please contact ClothMart support on WhatsApp ({DISPLAY_PHONE}) for measurement assistance.
+                  </p>
+                )}
+
+                {sizeGuideRows.length > 0 && (
                   <>
-                    <div className="overflow-x-auto border border-gray-200 rounded-xl max-w-lg">
+                    <div className="overflow-x-auto border border-gray-200 rounded-xl max-w-lg pt-1">
                       <table className="w-full text-xs sm:text-sm text-left">
                         <thead className="bg-gray-100 text-gray-700 font-bold">
                           <tr>
@@ -987,10 +1018,6 @@ export default function RetailProductDetailsPage() {
                       Age and weight recommendations are approximate. Please check the actual measurements before purchasing.
                     </p>
                   </>
-                ) : (
-                  <p className="text-sm text-gray-500">
-                    No category-specific size chart is attached to this item. Please refer to the available variant sizes above or contact ClothMart support on WhatsApp ({DISPLAY_PHONE}) for measurement assistance.
-                  </p>
                 )}
               </div>
             )}
@@ -1000,7 +1027,6 @@ export default function RetailProductDetailsPage() {
               <ProductReviewsSection
                 productId={product.id}
                 productName={product.name}
-                variants={variants}
                 embedded
               />
             )}

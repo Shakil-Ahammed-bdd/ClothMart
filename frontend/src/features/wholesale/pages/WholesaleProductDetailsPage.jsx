@@ -897,7 +897,6 @@ export default function WholesaleProductDetailsPage() {
               <ProductReviewsSection
                 productId={product.id}
                 productName={product.name}
-                variants={variants}
                 embedded
               />
             )}
