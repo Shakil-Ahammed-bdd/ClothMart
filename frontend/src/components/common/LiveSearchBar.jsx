@@ -1,6 +1,7 @@
 // frontend/src/components/common/LiveSearchBar.jsx
-// YUSHA-inspired live product search bar & autocomplete dropdown.
-// Supports debounced PostgreSQL search, Retail/Wholesale pricing, keyboard navigation, and /search?q=...
+// Real-time smart search autocomplete dropdown matching the reference layout.
+// Features: 180ms debounce, in-memory TTL cache (Retail/Wholesale isolated),
+// stale-request cancellation, matching text highlight, keyboard ArrowUp/ArrowDown/Enter/Escape navigation.
 
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -9,6 +10,55 @@ import * as retailService from '../../features/retail/services/retailService.js'
 import * as wholesaleService from '../../features/wholesale/services/wholesaleService.js';
 import { formatPrice } from '../../utils/formatters.js';
 import { PRODUCT_IMAGE_PLACEHOLDER, getProductDisplayImageUrl } from '../../utils/productImage.js';
+
+const SUGGESTION_CACHE_TTL_MS = 60 * 1000;
+const MAX_CACHE_ENTRIES = 50;
+const suggestionCache = new Map();
+
+function readCache(key) {
+  const entry = suggestionCache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.ts > SUGGESTION_CACHE_TTL_MS) {
+    suggestionCache.delete(key);
+    return null;
+  }
+  return entry;
+}
+
+function writeCache(key, products, total) {
+  if (suggestionCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = suggestionCache.keys().next().value;
+    if (oldestKey !== undefined) suggestionCache.delete(oldestKey);
+  }
+  suggestionCache.set(key, { ts: Date.now(), products, total });
+}
+
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function HighlightMatch({ text = '', query = '' }) {
+  const cleanQuery = query.trim();
+  if (!cleanQuery || !text) return text;
+  const words = [...new Set(cleanQuery.split(/\s+/).filter(Boolean))]
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRegExp);
+  if (words.length === 0) return text;
+
+  const regex = new RegExp(`(${words.join('|')})`, 'gi');
+  const parts = String(text).split(regex);
+  const lowerSet = new Set(cleanQuery.toLowerCase().split(/\s+/).filter(Boolean));
+
+  return parts.map((part, idx) =>
+    lowerSet.has(part.toLowerCase()) ? (
+      <mark key={idx} className="bg-primary-100/80 text-primary-900 rounded px-0.5 font-semibold">
+        {part}
+      </mark>
+    ) : (
+      part
+    )
+  );
+}
 
 export default function LiveSearchBar({ isOpen, onClose, isWholesale = false }) {
   const navigate = useNavigate();
@@ -21,6 +71,7 @@ export default function LiveSearchBar({ isOpen, onClose, isWholesale = false }) 
 
   const containerRef = useRef(null);
   const inputRef = useRef(null);
+  const itemRefs = useRef([]);
   const reqSeqRef = useRef(0);
 
   // Auto-focus when opened
@@ -44,7 +95,14 @@ export default function LiveSearchBar({ isOpen, onClose, isWholesale = false }) 
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [isOpen, onClose]);
 
-  // Debounced live product search
+  // Keep keyboard-highlighted option scrolled into view
+  useEffect(() => {
+    if (highlightedIndex >= 0 && itemRefs.current[highlightedIndex]) {
+      itemRefs.current[highlightedIndex].scrollIntoView({ block: 'nearest' });
+    }
+  }, [highlightedIndex]);
+
+  // Debounced live product search with in-memory TTL cache + stale cancellation
   useEffect(() => {
     if (!isOpen) return;
     const trimmed = query.trim();
@@ -53,6 +111,18 @@ export default function LiveSearchBar({ isOpen, onClose, isWholesale = false }) 
       reqSeqRef.current += 1;
       setSuggestions([]);
       setTotalMatches(0);
+      setLoading(false);
+      setError('');
+      setHighlightedIndex(-1);
+      return;
+    }
+
+    const cacheKey = `${isWholesale ? 'WHOLESALE' : 'RETAIL'}:${trimmed.toLowerCase()}`;
+    const cached = readCache(cacheKey);
+    if (cached) {
+      reqSeqRef.current += 1;
+      setSuggestions(cached.products);
+      setTotalMatches(cached.total);
       setLoading(false);
       setError('');
       setHighlightedIndex(-1);
@@ -71,8 +141,20 @@ export default function LiveSearchBar({ isOpen, onClose, isWholesale = false }) 
 
         if (seq !== reqSeqRef.current) return;
         const data = res.data || {};
-        setSuggestions(data.products || []);
-        setTotalMatches(data.pagination?.total || (data.products || []).length);
+        const list = Array.isArray(data.products) ? data.products : [];
+        const total = data.pagination?.total ?? list.length;
+
+        // Deduplicate by product.id
+        const seen = new Set();
+        const unique = list.filter((item) => {
+          if (!item || seen.has(item.id)) return false;
+          seen.add(item.id);
+          return true;
+        });
+
+        writeCache(cacheKey, unique, total);
+        setSuggestions(unique);
+        setTotalMatches(total);
         setHighlightedIndex(-1);
       } catch (err) {
         if (seq !== reqSeqRef.current) return;
@@ -82,7 +164,7 @@ export default function LiveSearchBar({ isOpen, onClose, isWholesale = false }) 
       } finally {
         if (seq === reqSeqRef.current) setLoading(false);
       }
-    }, 250);
+    }, 180);
 
     return () => clearTimeout(timer);
   }, [query, isOpen, isWholesale]);
@@ -144,7 +226,15 @@ export default function LiveSearchBar({ isOpen, onClose, isWholesale = false }) 
     >
       <div className="container-page max-w-5xl py-3">
         <div className="relative flex items-center gap-2">
-          <Search size={18} className="text-gray-400 shrink-0" />
+          <button
+            type="button"
+            onClick={navigateToSearchPage}
+            disabled={!trimmedQuery}
+            aria-label="Submit search"
+            className="text-gray-400 hover:text-primary-600 disabled:hover:text-gray-400 transition shrink-0"
+          >
+            <Search size={18} />
+          </button>
           <input
             ref={inputRef}
             type="text"
@@ -165,7 +255,7 @@ export default function LiveSearchBar({ isOpen, onClose, isWholesale = false }) 
                 setQuery('');
                 inputRef.current?.focus();
               }}
-              className="text-xs font-medium text-gray-400 hover:text-gray-700 px-1.5"
+              className="text-xs font-medium text-gray-400 hover:text-gray-700 px-1.5 shrink-0"
             >
               Clear
             </button>
@@ -184,7 +274,7 @@ export default function LiveSearchBar({ isOpen, onClose, isWholesale = false }) 
         {trimmedQuery && (
           <div
             role="listbox"
-            className="mt-2 bg-white border border-gray-200 rounded-lg shadow-xl max-h-[420px] overflow-y-auto divide-y divide-gray-100"
+            className="mt-2 bg-white border border-gray-200 rounded-xl shadow-2xl max-h-[70vh] overflow-y-auto overscroll-contain divide-y divide-gray-100"
           >
             {loading && suggestions.length === 0 ? (
               <div className="px-4 py-6 text-center text-xs text-gray-500">
@@ -218,6 +308,7 @@ export default function LiveSearchBar({ isOpen, onClose, isWholesale = false }) 
                   return (
                     <button
                       key={product.id}
+                      ref={(el) => { itemRefs.current[idx] = el; }}
                       type="button"
                       role="option"
                       aria-selected={isHighlighted}
@@ -225,7 +316,7 @@ export default function LiveSearchBar({ isOpen, onClose, isWholesale = false }) 
                       onMouseEnter={() => setHighlightedIndex(idx)}
                       onClick={() => navigateToProduct(product)}
                       className={`w-full text-left px-4 py-3 flex items-center gap-3.5 transition ${
-                        isHighlighted ? 'bg-primary-50/70' : 'hover:bg-gray-50'
+                        isHighlighted ? 'bg-gray-100' : 'hover:bg-gray-50'
                       }`}
                     >
                       <img
@@ -234,11 +325,13 @@ export default function LiveSearchBar({ isOpen, onClose, isWholesale = false }) 
                         onError={(e) => {
                           e.currentTarget.src = PRODUCT_IMAGE_PLACEHOLDER;
                         }}
-                        className="w-14 h-14 rounded-md object-cover border border-gray-200 bg-gray-50 shrink-0"
+                        className="w-14 h-14 rounded-lg object-contain border border-gray-100 bg-gray-50 p-0.5 shrink-0"
+                        loading="lazy"
+                        decoding="async"
                       />
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-medium text-gray-900 truncate">
-                          {product.name}
+                          <HighlightMatch text={product.name} query={trimmedQuery} />
                         </p>
                         <div className="mt-0.5 flex items-baseline gap-2 flex-wrap">
                           <span className="text-sm font-bold text-primary-600">
@@ -256,7 +349,7 @@ export default function LiveSearchBar({ isOpen, onClose, isWholesale = false }) 
                           )}
                         </div>
                         <p className="mt-0.5 text-xs text-gray-500 truncate">
-                          ClothMart{product.category?.name ? ` · ${product.category.name}` : ''}
+                          {product.category?.name ? product.category.name : 'ClothMart'}
                         </p>
                       </div>
                     </button>
