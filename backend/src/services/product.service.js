@@ -2139,32 +2139,44 @@ export const deleteProduct = async (id) => {
       }
 
       const variantIds = existing.variants.map((v) => v.id);
+      const itemWhere =
+        variantIds.length > 0
+          ? { OR: [{ productId }, { variantId: { in: variantIds } }] }
+          : { productId };
 
-      // Remove active cart entries referencing this product or its variants
-      await tx.cartItem.deleteMany({
-        where:
-          variantIds.length > 0
-            ? { OR: [{ productId }, { variantId: { in: variantIds } }] }
-            : { productId },
-      });
-
-      // Preserve historical orders & financial records by detaching OrderItem links.
-      // OrderItem already stores productName, variantSize, variantColor, unitPrice & subtotal snapshots.
+      // 1. Preserve historical orders & financial records by detaching OrderItem links.
+      //    OrderItem already stores productName, variantSize, variantColor, unitPrice & subtotal snapshots.
       const detachedOrders = await tx.orderItem.updateMany({
-        where:
-          variantIds.length > 0
-            ? { OR: [{ productId }, { variantId: { in: variantIds } }] }
-            : { productId },
+        where: itemWhere,
         data: { productId: null, variantId: null },
       });
 
-      // Delete the product; images, variants, reservations, wishlists, reviews & adjustments cascade safely.
+      // 2. Explicitly remove non-financial dependent records inside the transaction
+      //    so deletion succeeds safely even if any live PostgreSQL FK lacks ON DELETE CASCADE.
+      await Promise.all([
+        tx.cartItem.deleteMany({ where: itemWhere }),
+        tx.stockReservation.deleteMany({ where: itemWhere }),
+        tx.wishlistItem.deleteMany({ where: { productId } }),
+        tx.review.deleteMany({ where: { productId } }),
+        tx.productImage.deleteMany({ where: { productId } }),
+        variantIds.length > 0
+          ? tx.inventoryAdjustment.deleteMany({ where: { variantId: { in: variantIds } } })
+          : Promise.resolve(),
+      ]);
+
+      // 3. Delete variants, then the product itself
+      if (variantIds.length > 0) {
+        await tx.productVariant.deleteMany({ where: { productId } });
+      }
       await tx.product.delete({ where: { id: productId } });
 
       return {
         success: true,
         preservedOrderItems: detachedOrders.count,
-        message: `Product "${existing.name}" deleted successfully.`,
+        message:
+          detachedOrders.count > 0
+            ? `Product "${existing.name}" deleted. ${detachedOrders.count} historical order item(s) were preserved safely.`
+            : `Product "${existing.name}" deleted successfully.`,
       };
     });
   } catch (err) {
@@ -2175,8 +2187,11 @@ export const deleteProduct = async (id) => {
       throw err404;
     }
     if (err.code === 'P2003') {
+      const refField = err.meta?.field_name || err.meta?.constraint || '';
       const fkErr = new Error(
-        'Cannot delete this product because it is still referenced by related records.'
+        refField
+          ? `Cannot delete this product because it is still referenced by "${refField}".`
+          : 'Cannot delete this product because it is still referenced by related records.'
       );
       fkErr.statusCode = 409;
       throw fkErr;
