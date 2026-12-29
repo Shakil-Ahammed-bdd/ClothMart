@@ -98,7 +98,7 @@
 
   /* ── ClothMart Subtle Motion System (transform + opacity only) ── */
   .cm-page-enter {
-    animation: cmPageEnter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: cmPageEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 
   .cm-reveal {

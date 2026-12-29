@@ -11,7 +11,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 export default function PublicLayout() {
   const { isAdmin } = useAuth();
   const location = useLocation();
-  const skipPageTransition = /^\/(checkout|login|register|forgot-password)/i.test(location.pathname);
+  const skipPageTransition = /^\/(login|register|forgot-password)/i.test(location.pathname);
 
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 overflow-x-clip pb-24 lg:pb-0">

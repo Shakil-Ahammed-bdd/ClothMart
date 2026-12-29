@@ -13,6 +13,7 @@ import {
 } from '../../../utils/productImage.js';
 import { useCart } from '../../../context/CartContext.jsx';
 import { useWishlist } from '../../../context/WishlistContext.jsx';
+import { prefetchRetailProduct } from '../services/retailService.js';
 
 function RetailProductCard({ product }) {
   const navigate = useNavigate();
@@ -99,6 +100,8 @@ function RetailProductCard({ product }) {
       {/* Product Image Area */}
       <Link
         to={`/shop/retail/${product.slug}`}
+        onMouseEnter={() => prefetchRetailProduct(product.slug)}
+        onFocus={() => prefetchRetailProduct(product.slug)}
         className="relative block aspect-[3/4] w-full overflow-hidden rounded-lg bg-gray-50 border border-gray-100"
       >
         <img

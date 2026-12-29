@@ -1,9 +1,23 @@
 // frontend/src/services/storefrontService.js
 import api from './api.js';
+import { fetchWithCache, getCachedData } from '../utils/apiCache.js';
 
-export const getStorefrontConfig = () => api.get('/storefront/config').then((r) => r.data);
-export const getPublicFooterLinks = (storefront = 'RETAIL') =>
-  api.get('/storefront/footer-links', { params: { storefront } }).then((r) => r.data);
+export const getStorefrontConfig = ({ force = false } = {}) =>
+  fetchWithCache(
+    '/storefront/config',
+    () => api.get('/storefront/config').then((r) => r.data),
+    { freshMs: 2 * 60 * 1000, force }
+  );
+export const getCachedStorefrontConfig = () => getCachedData('/storefront/config');
+
+export const getPublicFooterLinks = (storefront = 'RETAIL') => {
+  const key = `/storefront/footer-links?storefront=${encodeURIComponent(storefront)}`;
+  return fetchWithCache(
+    key,
+    () => api.get('/storefront/footer-links', { params: { storefront } }).then((r) => r.data),
+    { freshMs: 2 * 60 * 1000 }
+  );
+};
 export const getPublicPageContent = (slug) =>
   api.get(`/storefront/pages/${encodeURIComponent(slug)}`).then((r) => r.data);
 export const subscribeNewsletter = (email) =>

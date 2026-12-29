@@ -172,10 +172,21 @@ export default function RetailProductDetailsPage() {
     }
 
     async function loadProduct() {
+      const cached = retailService.getCachedRetailProductBySlug(slug)?.data || null;
       try {
-        setLoading(true);
+        if (cached) {
+          setProduct(cached);
+          setActiveImage(getProductImageUrl(cached.images));
+          const cVariants = cached.variants || [];
+          const cFirst = cVariants.find((v) => v.stock > 0) || cVariants[0];
+          setSelectedSize(cFirst?.size || '');
+          setSelectedColor(cFirst?.color || '');
+          setLoading(false);
+          loadBottomRelated(cached);
+        } else {
+          setLoading(true);
+        }
         setError('');
-        setBottomRelatedProducts([]);
         const res = await retailService.getRetailProductBySlug(slug);
         if (cancelled) return;
         const data = res.data;

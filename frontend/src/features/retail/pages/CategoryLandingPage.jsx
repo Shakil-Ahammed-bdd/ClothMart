@@ -30,15 +30,36 @@ export default function CategoryLandingPage() {
   const { slug } = useParams();
   const { isWholesale } = useAuth();
 
-  const [category, setCategory] = useState(null);
-  const [catLoading, setCatLoading] = useState(true);
+  // Hydrate immediately from SWR cache when navigating to a previously visited/prefetched category
+  const [category, setCategory] = useState(() => (slug ? retailService.getCachedCategoryBySlug(slug)?.data || null : null));
+  const [catLoading, setCatLoading] = useState(() => !(slug && retailService.getCachedCategoryBySlug(slug)?.data));
   const [catError, setCatError] = useState('');
 
   const [descExpanded, setDescExpanded] = useState(false);
 
-  // Product query state
-  const [products, setProducts] = useState([]);
-  const [prodLoading, setProdLoading] = useState(true);
+  // Product query state (hydrate immediately from cached first page if available)
+  const [products, setProducts] = useState(() => {
+    const cachedCat = slug ? retailService.getCachedCategoryBySlug(slug)?.data : null;
+    if (!cachedCat?.id || isWholesale) return [];
+    const cachedProds = retailService.getCachedRetailProducts({
+      categoryId: cachedCat.id,
+      sort: 'newest',
+      page: 1,
+      limit: 20,
+    });
+    return cachedProds?.data?.products || [];
+  });
+  const [prodLoading, setProdLoading] = useState(() => {
+    const cachedCat = slug ? retailService.getCachedCategoryBySlug(slug)?.data : null;
+    if (!cachedCat?.id || isWholesale) return true;
+    const cachedProds = retailService.getCachedRetailProducts({
+      categoryId: cachedCat.id,
+      sort: 'newest',
+      page: 1,
+      limit: 20,
+    });
+    return !(cachedProds?.data?.products?.length > 0);
+  });
   const [totalPages, setTotalPages] = useState(1);
   const [totalProducts, setTotalProducts] = useState(0);
 
@@ -51,12 +72,34 @@ export default function CategoryLandingPage() {
   const [maxPrice, setMaxPrice] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
 
-  // Load category metadata by slug
+  // Load category metadata by slug (render cached immediately, revalidate in background)
   useEffect(() => {
     let active = true;
+    const cachedCat = slug ? retailService.getCachedCategoryBySlug(slug)?.data || null : null;
     async function loadCategory() {
       try {
-        setCatLoading(true);
+        if (cachedCat) {
+          setCategory(cachedCat);
+          setCatLoading(false);
+          if (!isWholesale) {
+            const cachedProds = retailService.getCachedRetailProducts({
+              categoryId: cachedCat.id,
+              sort: 'newest',
+              page: 1,
+              limit: 20,
+            });
+            if (cachedProds?.data?.products) {
+              setProducts(cachedProds.data.products);
+              setTotalPages(cachedProds.data.pagination?.totalPages || 1);
+              setTotalProducts(cachedProds.data.pagination?.total || cachedProds.data.products.length);
+              setProdLoading(false);
+            }
+          }
+        } else {
+          setCatLoading(true);
+          setProducts([]);
+          setProdLoading(true);
+        }
         setCatError('');
         setDescExpanded(false);
         setCurrentPage(1);
@@ -72,10 +115,12 @@ export default function CategoryLandingPage() {
         setCategory(res.data);
       } catch (err) {
         if (!active) return;
-        setCategory(null);
-        setCatError(
-          err.response?.data?.message || 'This category could not be found or is currently disabled.'
-        );
+        if (!cachedCat) {
+          setCategory(null);
+          setCatError(
+            err.response?.data?.message || 'This category could not be found or is currently disabled.'
+          );
+        }
       } finally {
         if (active) setCatLoading(false);
       }
@@ -84,7 +129,7 @@ export default function CategoryLandingPage() {
     return () => {
       active = false;
     };
-  }, [slug]);
+  }, [slug, isWholesale]);
 
   // Dynamic SEO title & meta description
   useEffect(() => {
@@ -118,19 +163,32 @@ export default function CategoryLandingPage() {
   // Fetch products strictly scoped to this category
   const fetchProducts = useCallback(async () => {
     if (!category?.id) return;
+    const params = {
+      categoryId: category.id,
+      sort,
+      page: currentPage,
+      limit: 20,
+    };
+    if (search.trim()) params.search = search.trim();
+    if (selectedSize) params.size = selectedSize;
+    if (selectedColor) params.color = selectedColor;
+    if (minPrice) params.minPrice = minPrice;
+    if (maxPrice) params.maxPrice = maxPrice;
+
     try {
-      setProdLoading(true);
-      const params = {
-        categoryId: category.id,
-        sort,
-        page: currentPage,
-        limit: 20,
-      };
-      if (search.trim()) params.search = search.trim();
-      if (selectedSize) params.size = selectedSize;
-      if (selectedColor) params.color = selectedColor;
-      if (minPrice) params.minPrice = minPrice;
-      if (maxPrice) params.maxPrice = maxPrice;
+      if (!isWholesale) {
+        const cached = retailService.getCachedRetailProducts(params);
+        if (cached?.data?.products) {
+          setProducts(cached.data.products);
+          setTotalPages(cached.data.pagination?.totalPages || 1);
+          setTotalProducts(cached.data.pagination?.total || cached.data.products.length);
+          setProdLoading(false);
+        } else {
+          setProdLoading(true);
+        }
+      } else {
+        setProdLoading(true);
+      }
 
       const res = isWholesale
         ? await wholesaleService.getWholesaleProducts(params)

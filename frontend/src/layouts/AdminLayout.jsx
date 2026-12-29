@@ -2,12 +2,13 @@
 // Shell layout for all admin dashboard modules with collapsible desktop sidebar, mobile drawer, and topbar.
 
 import { useState, Suspense } from 'react';
-import { Outlet } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import AdminSidebar from '../features/admin/components/AdminSidebar.jsx';
 import AdminHeader from '../features/admin/components/AdminHeader.jsx';
 import { BrandTextLoader } from '../components/common/Loader.jsx';
 
 export default function AdminLayout() {
+  const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
 
@@ -24,7 +25,9 @@ export default function AdminLayout() {
         <AdminHeader onOpenSidebar={() => setSidebarOpen(true)} />
         <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
           <Suspense fallback={<BrandTextLoader />}>
-            <Outlet />
+            <div key={location.pathname} className="cm-page-enter">
+              <Outlet />
+            </div>
           </Suspense>
         </main>
       </div>

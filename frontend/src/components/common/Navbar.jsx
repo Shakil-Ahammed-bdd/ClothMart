@@ -289,6 +289,8 @@ export default function Navbar() {
                   <button
                     key={item.id}
                     type="button"
+                    onMouseEnter={() => { if (!isWholesaleContext) retailService.prefetchCategory(item.slug); }}
+                    onFocus={() => { if (!isWholesaleContext) retailService.prefetchCategory(item.slug); }}
                     onClick={() => handleCategoryClick(item.slug, item.id)}
                     className={navUnderlineClass(isActiveCat)}
                   >
@@ -328,6 +330,8 @@ export default function Navbar() {
                           key={cat.id}
                           type="button"
                           role="menuitem"
+                          onMouseEnter={() => { if (!isWholesaleContext) retailService.prefetchCategory(cat.slug); }}
+                          onFocus={() => { if (!isWholesaleContext) retailService.prefetchCategory(cat.slug); }}
                           onClick={() => handleCategoryClick(cat.slug, cat.id)}
                           className={`w-full text-left px-4 py-2 text-xs font-semibold transition flex items-center justify-between ${
                             activeCategoryRouteSlug === cat.slug || activeCategoryParam === cat.slug

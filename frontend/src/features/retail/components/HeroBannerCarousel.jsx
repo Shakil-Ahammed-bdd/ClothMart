@@ -5,6 +5,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { optimizeImageUrl } from '../../../utils/productImage.js';
 
 export default function HeroBannerCarousel({
   banners = [],
@@ -120,7 +121,7 @@ export default function HeroBannerCarousel({
                 }
               >
                 <img
-                  src={banner.imageUrl}
+                  src={optimizeImageUrl(banner.imageUrl, 1400)}
                   alt={banner.title || `ClothMart promotional banner ${idx + 1}`}
                   loading={idx === 0 ? 'eager' : 'lazy'}
                   decoding={idx === 0 ? 'sync' : 'async'}
