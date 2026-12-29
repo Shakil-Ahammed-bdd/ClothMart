@@ -3,7 +3,7 @@
 // matching RetailProductDetailsPage's design system while preserving wholesale MOQ,
 // bulk quantity presets, wholesale unit pricing, wholesale discounts, and B2B checkout.
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   ChevronRight,
@@ -101,6 +101,8 @@ export default function WholesaleProductDetailsPage() {
   const [selectedColor, setSelectedColor] = useState('');
   const [bulkQty, setBulkQty] = useState(1);
   const [addedNotice, setAddedNotice] = useState(false);
+  const addedTimerRef = useRef(null);
+  useEffect(() => () => { if (addedTimerRef.current) clearTimeout(addedTimerRef.current); }, []);
   const [cartError, setCartError] = useState('');
   const [activeTab, setActiveTab] = useState('description');
 
@@ -319,12 +321,29 @@ export default function WholesaleProductDetailsPage() {
     }
   };
 
-  const handleAddToCart = async () => {
-    const ok = await addSelectedLotToCart();
-    if (ok) {
-      setAddedNotice(true);
-      setTimeout(() => setAddedNotice(false), 2000);
+  const handleAddToCart = () => {
+    setCartError('');
+    if (isOutOfStock || !activeVariant) {
+      setCartError(`Selected variant does not have enough stock to meet MOQ (${moq} units).`);
+      return;
     }
+    if (bulkQty < moq) {
+      setCartError(`Minimum Order Quantity (MOQ) is ${moq} units.`);
+      return;
+    }
+    if (bulkQty > currentStock) {
+      setCartError(`Only ${currentStock} units available in stock.`);
+      return;
+    }
+
+    // Instant optimistic button feedback (zero wait for backend API)
+    setAddedNotice(true);
+    if (addedTimerRef.current) clearTimeout(addedTimerRef.current);
+    addedTimerRef.current = setTimeout(() => setAddedNotice(false), 1600);
+
+    Promise.resolve(addSelectedLotToCart()).then((ok) => {
+      if (!ok) setAddedNotice(false);
+    });
   };
 
   const handleBuyNow = async () => {
@@ -647,9 +666,9 @@ export default function WholesaleProductDetailsPage() {
                 type="button"
                 disabled={isOutOfStock}
                 onClick={handleAddToCart}
-                className={`w-full py-3.5 px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition shadow-sm ${
+                className={`w-full py-3.5 px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 cursor-pointer transition-all duration-200 ease-out shadow-sm hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 active:scale-[0.98] disabled:cursor-not-allowed disabled:transform-none disabled:shadow-none ${
                   addedNotice
-                    ? 'bg-emerald-600 text-white'
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                     : isOutOfStock
                     ? 'bg-gray-200 text-gray-500 cursor-not-allowed'
                     : 'bg-primary-600 hover:bg-primary-700 text-white'
@@ -670,7 +689,7 @@ export default function WholesaleProductDetailsPage() {
                 type="button"
                 disabled={isOutOfStock}
                 onClick={handleBuyNow}
-                className={`w-full py-3.5 px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition shadow-sm ${
+                className={`w-full py-3.5 px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 cursor-pointer transition-all duration-200 ease-out shadow-sm hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 active:scale-[0.98] disabled:cursor-not-allowed disabled:transform-none disabled:shadow-none ${
                   isOutOfStock
                     ? 'bg-gray-100 text-gray-400 cursor-not-allowed'
                     : 'bg-gray-900 hover:bg-gray-800 text-white'
@@ -686,7 +705,7 @@ export default function WholesaleProductDetailsPage() {
                 href={`https://wa.me/${WHATSAPP_NUM}?text=${whatsappText}`}
                 target="_blank"
                 rel="noreferrer"
-                className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold transition"
+                className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold cursor-pointer transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-sm active:translate-y-0 active:scale-[0.98]"
               >
                 <MessageCircle size={15} /> Order on WhatsApp
               </a>

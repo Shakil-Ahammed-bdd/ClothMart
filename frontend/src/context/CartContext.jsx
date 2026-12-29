@@ -185,29 +185,24 @@ export function CartProvider({ children }) {
     }
   }, [wholesaleItems, ownerScope]);
 
-  // ── Retail Cart Actions (Optimistic UI + Authoritative Stock Reservations) ──
-  const inFlightRetailRef = useRef(new Set());
-  const inFlightWholesaleRef = useRef(new Set());
+  // ── Retail Cart Actions (Optimistic UI + Ordered Non-Blocking Reservation Queue) ──
+  const retailQueueRef = useRef(Promise.resolve());
+  const wholesaleQueueRef = useRef(Promise.resolve());
 
-  const addRetailItems = useCallback(async (itemsToAdd = []) => {
-    if (!Array.isArray(itemsToAdd) || itemsToAdd.length === 0) return;
+  const addRetailItems = useCallback((itemsToAdd = []) => {
+    if (!Array.isArray(itemsToAdd) || itemsToAdd.length === 0) return Promise.resolve();
     const reqGen = syncGenRef.current;
 
-    // Prevent duplicate concurrent requests for the exact same variantIds
-    const filteredItems = itemsToAdd.filter((i) => !inFlightRetailRef.current.has(Number(i.variantId)));
-    if (filteredItems.length === 0) return;
-    for (const i of filteredItems) inFlightRetailRef.current.add(Number(i.variantId));
-
     // Track exact deltas for safe rollback if backend fails
-    const addedDeltas = filteredItems.map((i) => ({
+    const addedDeltas = itemsToAdd.map((i) => ({
       variantId: Number(i.variantId),
       qty: parseInt(i.quantity, 10) || 1,
     }));
 
-    // 1. Optimistically update cart state immediately (0ms perceived delay)
+    // 1. Optimistically update cart state immediately (0ms perceived delay — never drops consecutive clicks)
     setRetailItems((prev) => {
       const next = [...prev];
-      for (const item of filteredItems) {
+      for (const item of itemsToAdd) {
         const addQty = parseInt(item.quantity, 10) || 1;
         const existingIndex = next.findIndex((i) => Number(i.variantId) === Number(item.variantId));
         if (existingIndex > -1) {
@@ -227,56 +222,60 @@ export function CartProvider({ children }) {
       return next;
     });
 
-    // 2. Persist to backend in the background
-    try {
-      const res = await reservationService.reserveItems(
-        addedDeltas.map((d) => ({ variantId: d.variantId, quantity: d.qty })),
-        'RETAIL',
-        'add'
-      );
-      if (reqGen !== syncGenRef.current) return;
+    // 2. Persist to backend sequentially in the background queue (prevents race conditions without blocking UI)
+    const runTask = () =>
+      reservationService
+        .reserveItems(
+          addedDeltas.map((d) => ({ variantId: d.variantId, quantity: d.qty })),
+          'RETAIL',
+          'add'
+        )
+        .then((res) => {
+          if (reqGen !== syncGenRef.current) return;
 
-      if (res.data?.expiresAt) {
-        setReservationExpiresAt(res.data.expiresAt);
-        setReservationExpired(false);
-      }
-
-      // Reconcile authoritative stock counts without overwriting concurrent optimistic changes
-      if (res.data?.availability) {
-        setRetailItems((prev) =>
-          prev.map((item) => {
-            const availAfter = res.data.availability[item.variantId]?.availableStock;
-            if (availAfter !== undefined) {
-              return { ...item, stock: availAfter + item.quantity };
-            }
-            return item;
-          })
-        );
-      }
-      window.dispatchEvent(new CustomEvent('clothmart:stock-updated'));
-    } catch (err) {
-      // Safely roll back ONLY the failed optimistic deltas
-      if (reqGen === syncGenRef.current) {
-        setRetailItems((prev) => {
-          const next = [];
-          for (const item of prev) {
-            const delta = addedDeltas.find((d) => d.variantId === Number(item.variantId));
-            if (!delta) {
-              next.push(item);
-            } else {
-              const revertedQty = item.quantity - delta.qty;
-              if (revertedQty > 0) {
-                next.push({ ...item, quantity: revertedQty });
-              }
-            }
+          if (res.data?.expiresAt) {
+            setReservationExpiresAt(res.data.expiresAt);
+            setReservationExpired(false);
           }
-          return next;
+
+          if (res.data?.availability) {
+            setRetailItems((prev) =>
+              prev.map((item) => {
+                const availAfter = res.data.availability[item.variantId]?.availableStock;
+                if (availAfter !== undefined) {
+                  return { ...item, stock: availAfter + item.quantity };
+                }
+                return item;
+              })
+            );
+          }
+          window.dispatchEvent(new CustomEvent('clothmart:stock-updated'));
+        })
+        .catch((err) => {
+          // Safely roll back ONLY the failed optimistic deltas
+          if (reqGen === syncGenRef.current) {
+            setRetailItems((prev) => {
+              const next = [];
+              for (const item of prev) {
+                const delta = addedDeltas.find((d) => d.variantId === Number(item.variantId));
+                if (!delta) {
+                  next.push(item);
+                } else {
+                  const revertedQty = item.quantity - delta.qty;
+                  if (revertedQty > 0) {
+                    next.push({ ...item, quantity: revertedQty });
+                  }
+                }
+              }
+              return next;
+            });
+          }
+          throw err;
         });
-      }
-      throw err;
-    } finally {
-      for (const d of addedDeltas) inFlightRetailRef.current.delete(d.variantId);
-    }
+
+    const queuedPromise = retailQueueRef.current.then(runTask, runTask);
+    retailQueueRef.current = queuedPromise.catch(() => {});
+    return queuedPromise;
   }, []);
 
   const addRetailItem = useCallback(async (item) => {
@@ -378,27 +377,22 @@ export function CartProvider({ children }) {
     await syncReservationsFromServer();
   }, [syncReservationsFromServer]);
 
-  // ── Wholesale Cart Actions (Optimistic UI + MOQ & Authoritative Stock Reservations) ──
-  const addWholesaleItems = useCallback(async (itemsToAdd = []) => {
-    if (!Array.isArray(itemsToAdd) || itemsToAdd.length === 0) return;
+  // ── Wholesale Cart Actions (Optimistic UI + MOQ & Ordered Non-Blocking Reservation Queue) ──
+  const addWholesaleItems = useCallback((itemsToAdd = []) => {
+    if (!Array.isArray(itemsToAdd) || itemsToAdd.length === 0) return Promise.resolve();
     const reqGen = syncGenRef.current;
 
-    const filteredItems = itemsToAdd.filter((i) => !inFlightWholesaleRef.current.has(Number(i.variantId)));
-    if (filteredItems.length === 0) return;
-
     // Validate MOQ synchronously before optimistic mutation
-    for (const item of filteredItems) {
+    for (const item of itemsToAdd) {
       const moq = parseInt(item.moq, 10) || 1;
       const requestedQty = parseInt(item.quantity, 10) || moq;
       const existing = wholesaleItems.find((i) => Number(i.variantId) === Number(item.variantId));
       if (!existing && requestedQty < moq) {
-        throw new Error(`Cannot add below Minimum Order Quantity (MOQ) of ${moq} units.`);
+        return Promise.reject(new Error(`Cannot add below Minimum Order Quantity (MOQ) of ${moq} units.`));
       }
     }
 
-    for (const i of filteredItems) inFlightWholesaleRef.current.add(Number(i.variantId));
-
-    const addedDeltas = filteredItems.map((i) => {
+    const addedDeltas = itemsToAdd.map((i) => {
       const moq = parseInt(i.moq, 10) || 1;
       return {
         variantId: Number(i.variantId),
@@ -406,10 +400,10 @@ export function CartProvider({ children }) {
       };
     });
 
-    // 1. Optimistically update wholesale cart immediately
+    // 1. Optimistically update wholesale cart immediately (never drops consecutive clicks)
     setWholesaleItems((prev) => {
       const next = [...prev];
-      for (const item of filteredItems) {
+      for (const item of itemsToAdd) {
         const moq = parseInt(item.moq, 10) || 1;
         const requestedQty = parseInt(item.quantity, 10) || moq;
         const existingIndex = next.findIndex((i) => Number(i.variantId) === Number(item.variantId));
@@ -432,54 +426,59 @@ export function CartProvider({ children }) {
       return next;
     });
 
-    // 2. Persist in background
-    try {
-      const res = await reservationService.reserveItems(
-        addedDeltas.map((d) => ({ variantId: d.variantId, quantity: d.qty })),
-        'WHOLESALE',
-        'add'
-      );
-      if (reqGen !== syncGenRef.current) return;
+    // 2. Persist sequentially in background queue
+    const runTask = () =>
+      reservationService
+        .reserveItems(
+          addedDeltas.map((d) => ({ variantId: d.variantId, quantity: d.qty })),
+          'WHOLESALE',
+          'add'
+        )
+        .then((res) => {
+          if (reqGen !== syncGenRef.current) return;
 
-      if (res.data?.expiresAt) {
-        setReservationExpiresAt(res.data.expiresAt);
-        setReservationExpired(false);
-      }
-
-      if (res.data?.availability) {
-        setWholesaleItems((prev) =>
-          prev.map((item) => {
-            const availAfter = res.data.availability[item.variantId]?.availableStock;
-            if (availAfter !== undefined) {
-              return { ...item, stock: availAfter + item.quantity };
-            }
-            return item;
-          })
-        );
-      }
-      window.dispatchEvent(new CustomEvent('clothmart:stock-updated'));
-    } catch (err) {
-      if (reqGen === syncGenRef.current) {
-        setWholesaleItems((prev) => {
-          const next = [];
-          for (const item of prev) {
-            const delta = addedDeltas.find((d) => d.variantId === Number(item.variantId));
-            if (!delta) {
-              next.push(item);
-            } else {
-              const revertedQty = item.quantity - delta.qty;
-              if (revertedQty > 0) {
-                next.push({ ...item, quantity: revertedQty });
-              }
-            }
+          if (res.data?.expiresAt) {
+            setReservationExpiresAt(res.data.expiresAt);
+            setReservationExpired(false);
           }
-          return next;
+
+          if (res.data?.availability) {
+            setWholesaleItems((prev) =>
+              prev.map((item) => {
+                const availAfter = res.data.availability[item.variantId]?.availableStock;
+                if (availAfter !== undefined) {
+                  return { ...item, stock: availAfter + item.quantity };
+                }
+                return item;
+              })
+            );
+          }
+          window.dispatchEvent(new CustomEvent('clothmart:stock-updated'));
+        })
+        .catch((err) => {
+          if (reqGen === syncGenRef.current) {
+            setWholesaleItems((prev) => {
+              const next = [];
+              for (const item of prev) {
+                const delta = addedDeltas.find((d) => d.variantId === Number(item.variantId));
+                if (!delta) {
+                  next.push(item);
+                } else {
+                  const revertedQty = item.quantity - delta.qty;
+                  if (revertedQty > 0) {
+                    next.push({ ...item, quantity: revertedQty });
+                  }
+                }
+              }
+              return next;
+            });
+          }
+          throw err;
         });
-      }
-      throw err;
-    } finally {
-      for (const d of addedDeltas) inFlightWholesaleRef.current.delete(d.variantId);
-    }
+
+    const queuedPromise = wholesaleQueueRef.current.then(runTask, runTask);
+    wholesaleQueueRef.current = queuedPromise.catch(() => {});
+    return queuedPromise;
   }, [wholesaleItems]);
 
   const addWholesaleItem = useCallback(async (item) => {

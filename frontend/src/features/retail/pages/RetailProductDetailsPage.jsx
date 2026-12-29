@@ -3,7 +3,7 @@
 // Left: Gallery + Zoom Modal | Middle: Price, Variants, Stock, Cart/BuyNow/WhatsApp/Call | Right: More Products
 // Below: Frequently Bought Together + 3 Tabs (Description, Size Guide, Customer Reviews)
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   ChevronRight,
@@ -102,6 +102,8 @@ export default function RetailProductDetailsPage() {
   const [selectedColor, setSelectedColor] = useState('');
   const [qty, setQty] = useState(1);
   const [addedNotice, setAddedNotice] = useState(false);
+  const addedTimerRef = useRef(null);
+  useEffect(() => () => { if (addedTimerRef.current) clearTimeout(addedTimerRef.current); }, []);
   const [cartError, setCartError] = useState('');
   const [buyingNow, setBuyingNow] = useState(false);
 
@@ -290,19 +292,22 @@ export default function RetailProductDetailsPage() {
     imageUrl: activeImage || '',
   });
 
-  const handleAddToCart = async () => {
+  const handleAddToCart = () => {
     setCartError('');
     if (isOutOfStock) {
       setCartError('Selected size & color combination is currently out of stock.');
       return;
     }
-    try {
-      await addRetailItem(buildCartPayload());
-      setAddedNotice(true);
-      setTimeout(() => setAddedNotice(false), 2000);
-    } catch (err) {
+    // Instant optimistic button feedback (zero wait for backend API)
+    setAddedNotice(true);
+    if (addedTimerRef.current) clearTimeout(addedTimerRef.current);
+    addedTimerRef.current = setTimeout(() => setAddedNotice(false), 1600);
+
+    // Sync reservation asynchronously in background queue; roll back UI feedback on error
+    Promise.resolve(addRetailItem(buildCartPayload())).catch((err) => {
+      setAddedNotice(false);
       setCartError(err.response?.data?.message || err.message || 'Could not reserve stock.');
-    }
+    });
   };
 
   const handleBuyNow = async () => {
@@ -647,9 +652,9 @@ export default function RetailProductDetailsPage() {
                     type="button"
                     disabled={isOutOfStock}
                     onClick={handleAddToCart}
-                    className={`w-full py-3 px-4 rounded-lg text-xs font-bold uppercase tracking-wide inline-flex items-center justify-center gap-2 transition shadow-sm disabled:opacity-50 ${
+                    className={`w-full py-3 px-4 rounded-lg text-xs font-bold uppercase tracking-wide inline-flex items-center justify-center gap-2 cursor-pointer transition-all duration-200 ease-out shadow-sm hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none disabled:shadow-none ${
                       addedNotice
-                        ? 'bg-emerald-600 text-white'
+                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                         : 'bg-primary-600 hover:bg-primary-700 text-white'
                     }`}
                   >
@@ -659,7 +664,7 @@ export default function RetailProductDetailsPage() {
                     type="button"
                     disabled={isOutOfStock || buyingNow}
                     onClick={handleBuyNow}
-                    className="w-full py-3 px-4 rounded-lg bg-[#0B1F22] hover:bg-gray-900 text-white text-xs font-bold uppercase tracking-wide inline-flex items-center justify-center gap-2 transition shadow-sm disabled:opacity-50"
+                    className="w-full py-3 px-4 rounded-lg bg-[#0B1F22] hover:bg-gray-900 text-white text-xs font-bold uppercase tracking-wide inline-flex items-center justify-center gap-2 cursor-pointer transition-all duration-200 ease-out shadow-sm hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none disabled:shadow-none"
                   >
                     <Zap size={15} /> {buyingNow ? 'Preparing...' : 'Buy Now'}
                   </button>
@@ -667,13 +672,13 @@ export default function RetailProductDetailsPage() {
                     href={whatsappHref}
                     target="_blank"
                     rel="noreferrer"
-                    className="w-full py-2.5 px-3 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition"
+                    className="w-full py-2.5 px-3 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-sm active:translate-y-0 active:scale-[0.98]"
                   >
                     <MessageCircle size={15} /> Order On WhatsApp
                   </a>
                   <a
                     href={`tel:${PHONE_NUM}`}
-                    className="w-full py-2.5 px-3 rounded-lg bg-[#1E40AF] hover:bg-[#1E3A8A] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition"
+                    className="w-full py-2.5 px-3 rounded-lg bg-[#1E40AF] hover:bg-[#1E3A8A] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-sm active:translate-y-0 active:scale-[0.98]"
                   >
                     <Phone size={15} /> Call For Order ({DISPLAY_PHONE})
                   </a>
